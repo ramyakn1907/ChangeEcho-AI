@@ -164,6 +164,12 @@ export const AnalysisDetailPage: React.FC<AnalysisDetailPageProps> = ({
                 >
                   Test Intelligence
                 </Link>
+                <Link
+                  to={`/analysis/${analysis.analysis_id}/executions`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-600/20 px-3 py-1.5 text-xs font-medium text-sky-200 hover:bg-sky-600/30"
+                >
+                  Test Execution
+                </Link>
               </>
             )}
             <Button variant="secondary" onClick={() => void loadAnalysis()} disabled={loading}>

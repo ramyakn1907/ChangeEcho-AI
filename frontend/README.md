@@ -65,6 +65,14 @@ npm run build
 - `TestCaseGenerationPanel` & `TestCaseDetailsPanel`: Lists generated test cases with preconditions, ordered steps, expected results, traceability, and human-review indicators.
 - `TestCodeGenerationPanel` & `GeneratedCodeValidationPanel`: Displays generated pytest code as escaped read-only text (never executed in the browser), copy/download actions, syntax/static validation findings, and explicitly separates the 4 lifecycle states: **Code Generated**, **AST/Syntax Validated**, **Human Reviewed**, and **Executed**.
 
+## Test Execution, Human Approval & Docker Readiness Architecture
+
+- `TestExecutionPage` (`/analysis/:analysisId/executions`): Organizes **Approval**, **Execution Readiness**, **Configuration**, **Execution Monitor**, **Logs**, and **Results**.
+- `ExecutionReadinessPanel`: Queries `GET /api/v1/health/sandbox` and disables Docker execution whenever `ready === false`, never falling back to host execution.
+- `TestApprovalPanel`: Requires explicit user confirmation (`explicit_approval`) and human review acknowledgement (`review_acknowledged`) before queueing any generated test code.
+- `ExecutionConfigurationPanel` & `ExecutionMonitorPanel`: Supports direct single-execution runs (`POST /api/v1/test-executions/{execution_id}/run`) and regression plan orchestrations (`SEQUENTIAL`, `PARALLEL`, `BATCHED`) with automatic polling only while non-terminal.
+- `ExecutionLogsPanel` & `ExecutionResultsPanel`: Renders lifecycle logs, `stdout`/`stderr`, and test outcomes as escaped plain text.
+
 ## Routes
 
 - `/` — System Overview dashboard
@@ -77,6 +85,7 @@ npm run build
 - `/analysis/:analysisId/dependencies` — Interactive dependency graph visualization
 - `/analysis/:analysisId/impact` — Impact, dependency reasoning, risk & evidence analysis
 - `/analysis/:analysisId/tests` — Test strategy, discovery, coverage gaps, prioritization & regression planning
+- `/analysis/:analysisId/executions` — Human approval, Docker readiness, execution orchestration, logs & results
 
 ## Integrated Endpoints
 
@@ -124,3 +133,16 @@ npm run build
 - `POST /api/v1/analyses/{analysis_id}/agents/execute` (`test_case_generation`, `test_code_generation`)
 - `GET /api/v1/analyses/{analysis_id}/generated-test-code`
 - `GET /api/v1/analyses/{analysis_id}/generated-test-code/{code_id}`
+- `GET /api/v1/health/sandbox`
+- `POST /api/v1/analyses/{analysis_id}/test-executions`
+- `GET /api/v1/analyses/{analysis_id}/test-executions`
+- `GET /api/v1/test-executions/{execution_id}`
+- `POST /api/v1/test-executions/{execution_id}/run`
+- `POST /api/v1/test-executions/{execution_id}/cancel`
+- `GET /api/v1/test-executions/{execution_id}/results`
+- `POST /api/v1/regression-plans/{plan_id}/orchestrate`
+- `POST /api/v1/orchestrations/{orchestration_id}/start`
+- `GET /api/v1/orchestrations/{orchestration_id}/status`
+- `POST /api/v1/orchestrations/{orchestration_id}/cancel`
+- `POST /api/v1/orchestrations/{orchestration_id}/retry-failed`
+- `GET /api/v1/analyses/{analysis_id}/orchestrations`

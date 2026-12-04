@@ -1106,21 +1106,106 @@ export interface GeneratedTestCodeResponse {
   artifacts: TestCodeArtifact[];
 }
 
+export type SandboxHealth = SandboxHealthStatus;
+
+export type ExecutionReadiness = SandboxHealthStatus;
+
+export type ExecutionStatus =
+  | 'pending'
+  | 'approved'
+  | 'queued'
+  | 'preparing'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'rejected'
+  | 'timed_out'
+  | string;
+
+export interface TestApprovalGrant {
+  test_identifier: string;
+  code_identifier: string;
+  explicit_approval: boolean;
+  approved_by?: string | null;
+  review_acknowledged: boolean;
+  expected_code_sha256?: string | null;
+}
+
+export interface TestApprovalRequest {
+  generated_code_ids: string[];
+  explicit_approval: boolean;
+  approved_by?: string | null;
+  approval_notes?: string | null;
+  review_acknowledged: boolean;
+}
+
+export interface TestExecutionConfiguration {
+  language: string;
+  framework: string;
+  timeout_seconds: number;
+  max_test_count: number;
+}
+
+export interface TestExecutionRequest {
+  generated_code_ids: string[];
+  explicit_approval: boolean;
+  approved_by?: string | null;
+  approval_notes?: string | null;
+  review_acknowledged: boolean;
+  language?: string;
+  framework?: string;
+  timeout_seconds?: number;
+  max_test_count?: number;
+  metadata?: Record<string, unknown>;
+}
+
+export interface TestExecutionSummary {
+  total_selected: number;
+  total_tests: number;
+  passed: number;
+  failed: number;
+  skipped: number;
+  errors: number;
+  execution_enabled: boolean;
+  sandbox_mode: string;
+  note: string;
+}
+
+export interface ExecutionLog {
+  timestamp: string;
+  level: string;
+  stage: string;
+  message: string;
+}
+
 export interface TestExecution {
   execution_id: number;
   analysis_id: number;
   selected_code_ids: string[];
+  configuration?: TestExecutionConfiguration;
   explicit_approval: boolean;
   approved_by?: string | null;
-  execution_status: string;
+  approval_notes?: string | null;
+  execution_status: ExecutionStatus;
   created_at: string;
   approved_at?: string | null;
   queued_at?: string | null;
   started_at?: string | null;
   completed_at?: string | null;
+  summary?: TestExecutionSummary;
   error_details?: string | null;
+  container_id?: string | null;
+  exit_code?: number | null;
+  stdout?: string | null;
+  stderr?: string | null;
+  output_truncated?: boolean;
+  timed_out?: boolean;
   execution_enabled: boolean;
 }
+
+export type TestExecutionResponse = TestExecution;
+export type TestApprovalResponse = TestExecution;
 
 export interface ExecutionResult {
   id: number;
@@ -1133,15 +1218,114 @@ export interface ExecutionResult {
   duration?: number | null;
 }
 
+export interface TestExecutionResultsResponse {
+  execution_id: number;
+  analysis_id: number;
+  execution_status: ExecutionStatus;
+  summary: TestExecutionSummary;
+  results: ExecutionResult[];
+  logs: ExecutionLog[];
+  error_details?: string | null;
+  exit_code?: number | null;
+  stdout?: string | null;
+  stderr?: string | null;
+  output_truncated: boolean;
+  timed_out: boolean;
+}
+
+export interface ExecutionConcurrencyConfig {
+  max_concurrency: number;
+  batch_size: number;
+  concurrent_within_batch: boolean;
+  per_test_timeout_seconds: number;
+  max_total_execution_seconds: number;
+}
+
+export interface ExecutionRetryPolicy {
+  policy: 'NONE' | 'RETRY_FAILED' | 'RETRY_TRANSIENT_ONLY' | string;
+  max_retries: number;
+}
+
+export interface ExecutionOrchestrationRequest {
+  execution_mode: 'SEQUENTIAL' | 'PARALLEL' | 'BATCHED' | string;
+  concurrency?: ExecutionConcurrencyConfig;
+  retry_policy?: ExecutionRetryPolicy;
+  stop_on_first_failure?: boolean;
+  test_approvals: TestApprovalGrant[];
+}
+
+export interface OrchestratedTest {
+  test_identifier: string;
+  code_identifier?: string | null;
+  execution_id?: number | null;
+  approved: boolean;
+  blocked: boolean;
+  block_reason?: string | null;
+  priority_score: number;
+  retry_attempt: number;
+}
+
+export interface ExecutionBatch {
+  batch_id: number;
+  orchestration_id: number;
+  sequence_number: number;
+  execution_ids: number[];
+  status: string;
+  started_at?: string | null;
+  completed_at?: string | null;
+  success_count: number;
+  failure_count: number;
+  skipped_count: number;
+  error_summary?: string | null;
+}
+
+export interface ExecutionProgress {
+  orchestration_id: number;
+  status: string;
+  total_tests: number;
+  approved_tests: number;
+  blocked_tests: number;
+  pending_tests: number;
+  running_tests: number;
+  completed_tests: number;
+  passed_tests: number;
+  failed_tests: number;
+  skipped_tests: number;
+  cancelled_tests: number;
+  current_batch?: number | null;
+  progress_percentage: number;
+  started_at?: string | null;
+  completed_at?: string | null;
+  elapsed_duration_seconds?: number | null;
+}
+
 export interface ExecutionOrchestration {
   orchestration_id: number;
   analysis_id: number;
   regression_plan_id: number;
   execution_mode: string;
   status: string;
+  concurrency?: ExecutionConcurrencyConfig;
+  retry_policy?: ExecutionRetryPolicy;
+  stop_on_first_failure?: boolean;
+  progress: ExecutionProgress;
+  orchestrated_tests?: OrchestratedTest[];
+  blocked_tests?: OrchestratedTest[];
+  batches?: ExecutionBatch[];
   sandbox_ready: boolean;
   sandbox_detail: string;
+  error_summary?: string | null;
   created_at: string;
+}
+
+export type ExecutionOrchestrationResponse = ExecutionOrchestration;
+
+export interface ExecutionCancellationResponse {
+  orchestration_id: number;
+  status: string;
+  cancelled_executions: number;
+  preserved_completed_executions: number;
+  message: string;
 }
 
 export interface ExecutionAnalytics {

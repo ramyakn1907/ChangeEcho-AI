@@ -29,6 +29,7 @@ import { AnalysisDetailPage } from './AnalysisDetailPage';
 import { DependencyGraphPage as LiveDependencyGraphPage } from './DependencyGraphPage';
 import { ImpactAnalysisPage as LiveImpactAnalysisPage } from '../impact/ImpactAnalysisPage';
 import { TestDiscoveryPage as LiveTestDiscoveryPage } from '../tests/TestDiscoveryPage';
+import { TestExecutionPage as LiveTestExecutionPage } from '../execution/TestExecutionPage';
 
 export const AnalysisOverviewPage: React.FC = () => <AnalysisDetailPage section="overview" />;
 
@@ -38,12 +39,7 @@ export const ImpactAnalysisPage: React.FC = () => <LiveImpactAnalysisPage />;
 
 export const TestDiscoveryPage: React.FC = () => <LiveTestDiscoveryPage />;
 
-export const TestExecutionPage: React.FC = () => (
-  <ScopedPlaceholder
-    title="Test Execution"
-    description="Approved test execution batches, Docker sandbox status, and live logs."
-  />
-);
+export const TestExecutionPage: React.FC = () => <LiveTestExecutionPage />;
 
 export const ExecutionAnalyticsPage: React.FC = () => (
   <ScopedPlaceholder
