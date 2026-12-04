@@ -138,13 +138,21 @@ export const AnalysisDetailPage: React.FC<AnalysisDetailPageProps> = ({
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {analysis && (
-              <Link
-                to={`/repositories/${analysis.repository_id}`}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Back to {repoDisplayName}
-              </Link>
+              <>
+                <Link
+                  to={`/repositories/${analysis.repository_id}`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-800"
+                >
+                  <ArrowLeft className="h-3.5 w-3.5" />
+                  Back to {repoDisplayName}
+                </Link>
+                <Link
+                  to={`/analysis/${analysis.analysis_id}/dependencies`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-3 py-1.5 text-xs font-medium text-indigo-200 hover:bg-indigo-600/30"
+                >
+                  Dependency Graph
+                </Link>
+              </>
             )}
             <Button variant="secondary" onClick={() => void loadAnalysis()} disabled={loading}>
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />

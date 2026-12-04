@@ -252,6 +252,85 @@ export interface ChangedFile {
   diff_summary?: string | null;
 }
 
+export interface GraphNode {
+  node_id: string;
+  node_type: string;
+  name: string;
+  qualified_name: string;
+  file_path?: string | null;
+  language?: string | null;
+  start_line?: number | null;
+  end_line?: number | null;
+  depth?: number | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface GraphEdge {
+  source_id: string;
+  target_id: string;
+  relationship_type: string;
+  file_path?: string | null;
+  line_number?: number | null;
+  confidence: number;
+  resolution_status: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface GraphWarning {
+  file_path: string;
+  message: string;
+}
+
+export interface GraphStatistics {
+  total_nodes: number;
+  total_edges: number;
+  nodes_by_type: Record<string, number>;
+  edges_by_relationship: Record<string, number>;
+  files_analyzed: number;
+  functions: number;
+  classes: number;
+  modules: number;
+  external_dependencies: number;
+  unresolved_relationships: number;
+  circular_dependency_count: number;
+  graph_density: number;
+  connected_components: number;
+}
+
+export interface CircularDependencyNode {
+  node_id: string;
+  name: string;
+  file_path?: string | null;
+}
+
+export interface CircularDependency {
+  cycle_length: number;
+  node_ids: string[];
+  nodes: CircularDependencyNode[];
+}
+
+export interface GraphResponse {
+  analysis_id: number;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  total_nodes: number;
+  total_edges: number;
+  statistics: GraphStatistics;
+  cycles: CircularDependency[];
+  warnings: GraphWarning[];
+}
+
+export interface GraphTraversalResponse {
+  analysis_id: number;
+  node_id: string;
+  direction: 'dependencies' | 'dependents' | string;
+  transitive: boolean;
+  max_depth: number;
+  relationship_types: string[];
+  total: number;
+  nodes: GraphNode[];
+}
+
 export interface DependencyNode {
   id: string;
   label?: string;

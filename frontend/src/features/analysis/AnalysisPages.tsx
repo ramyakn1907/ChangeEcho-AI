@@ -26,15 +26,11 @@ const ScopedPlaceholder: React.FC<{ title: string; description: string }> = ({
 };
 
 import { AnalysisDetailPage } from './AnalysisDetailPage';
+import { DependencyGraphPage as LiveDependencyGraphPage } from './DependencyGraphPage';
 
 export const AnalysisOverviewPage: React.FC = () => <AnalysisDetailPage section="overview" />;
 
-export const DependencyGraphPage: React.FC = () => (
-  <ScopedPlaceholder
-    title="Dependency Graph"
-    description="Interactive NetworkX module and symbol dependency visualization."
-  />
-);
+export const DependencyGraphPage: React.FC = () => <LiveDependencyGraphPage />;
 
 export const ImpactAnalysisPage: React.FC = () => (
   <ScopedPlaceholder
