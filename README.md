@@ -114,6 +114,23 @@ ChangeEcho AI traces how file and AST symbol changes propagate through the persi
 - Requires both change analysis (`analyze-changes`) and dependency graph construction (`build-graph`) to be completed beforehand.
 - Dynamic/runtime dispatch and non-Python call graphs are marked `unresolved` rather than inferred.
 
+### Evidence Quality Assessment & Risk Analysis
+
+ChangeEcho AI evaluates the reliability of supporting evidence separately from impact severity and computes deterministic risk scores:
+- **Evidence classification:** `STRONG` (>= 80), `MODERATE` (>= 55), `WEAK` (>= 30), `INSUFFICIENT` (< 30 or no unique support), and `CONFLICTING` (contradictory statuses/relationships). Duplicate records are excluded from independent support.
+- **Confidence formula (`0–100`):** Combines relationship resolution (`30` resolved / `15` external / `5` unresolved), complete path (`25`), changed symbol (`15`), source file (`15`), valid line range (`10`), and finding relevance (`5`), minus penalties for missing/invalid items (`-5` each, max `-20`) and conflicts (`-30`).
+- **Risk score formula (`0–100`):** `impact_score * 0.55 + sum(risk_factor_weights) + evidence_confidence * 0.10`, clamped to `[0, 100]` (deterministic exposure metric, not a calibrated probability).
+- **Risk thresholds:** `CRITICAL` (>= 80), `HIGH` (>= 60), `MEDIUM` (>= 40), `LOW` (>= 20), `INFORMATIONAL` (< 20). High-impact findings with low evidence confidence retain their risk classification alongside an explicit low-confidence warning.
+
+**Evidence & Risk Endpoints:**
+- `POST /api/v1/analyses/{analysis_id}/assess-evidence`
+- `GET /api/v1/analyses/{analysis_id}/evidence-quality`
+- `GET /api/v1/analyses/{analysis_id}/evidence-issues`
+- `POST /api/v1/analyses/{analysis_id}/analyze-risk`
+- `GET /api/v1/analyses/{analysis_id}/risk`
+- `GET /api/v1/analyses/{analysis_id}/risk/statistics`
+- `GET /api/v1/analyses/{analysis_id}/risk/{finding_id}`
+
 ## Local Installation & Startup
 
 ### 1. Backend (FastAPI)

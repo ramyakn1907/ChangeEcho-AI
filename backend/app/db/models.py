@@ -303,6 +303,8 @@ class EvidenceRecord(Base):
     source_reference: Mapped[str] = mapped_column(String(512), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     confidence: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    quality_status: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    assessed_confidence: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     metadata_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -341,6 +343,12 @@ class ImpactFinding(Base):
     impact_type: Mapped[str] = mapped_column(String(32), nullable=False, default="direct")
     dependency_distance: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     impact_path_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    evidence_strength: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    evidence_confidence_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    evidence_assessment_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    risk_score: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    risk_level: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
+    risk_assessment_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     metadata_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

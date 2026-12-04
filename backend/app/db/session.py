@@ -107,6 +107,8 @@ def _ensure_sqlite_schema_updates() -> None:
         "evidence_records",
         {
             "finding_id": "INTEGER REFERENCES impact_findings(id) ON DELETE CASCADE",
+            "quality_status": "VARCHAR(32)",
+            "assessed_confidence": "FLOAT",
             "metadata_json": "JSON",
         },
     )
@@ -121,6 +123,12 @@ def _ensure_sqlite_schema_updates() -> None:
             "impact_type": "VARCHAR(32) NOT NULL DEFAULT 'direct'",
             "dependency_distance": "INTEGER NOT NULL DEFAULT 1",
             "impact_path_json": "JSON",
+            "evidence_strength": "VARCHAR(32)",
+            "evidence_confidence_score": "FLOAT",
+            "evidence_assessment_json": "JSON",
+            "risk_score": "FLOAT",
+            "risk_level": "VARCHAR(32)",
+            "risk_assessment_json": "JSON",
             "metadata_json": "JSON",
         },
     )

@@ -8,6 +8,7 @@ from app.api.v1.health import router as health_router
 from app.api.v1.impact import router as impact_router
 from app.api.v1.ingestion import router as ingestion_router
 from app.api.v1.repositories import router as repositories_router
+from app.api.v1.risk import router as risk_router
 
 api_router = APIRouter()
 api_router.include_router(health_router, tags=["health"])
@@ -16,3 +17,4 @@ api_router.include_router(ingestion_router, prefix="/repositories", tags=["inges
 api_router.include_router(analyses_router, tags=["analyses"])
 api_router.include_router(graph_router, tags=["graph"])
 api_router.include_router(impact_router, tags=["impact"])
+api_router.include_router(risk_router, tags=["risk"])
