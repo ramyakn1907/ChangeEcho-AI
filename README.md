@@ -48,6 +48,29 @@ curl -X POST http://localhost:8000/api/v1/repositories/upload-zip \
 - All archive entries are inspected before extraction to block ZIP Slip (`../`), absolute/drive-letter paths, symbolic links, duplicate/conflicting paths, and excessive compression ratios (ZIP bombs).
 - Configurable limits in `.env`: `MAX_ZIP_UPLOAD_SIZE_MB` (default `50`), `MAX_ZIP_ENTRIES` (default `5000`), `MAX_ZIP_EXTRACTED_SIZE_MB` (default `250`), `MAX_ZIP_COMPRESSION_RATIO` (default `100.0`), and `ZIP_INGESTION_WORKSPACE_DIR`.
 
+### Change Detection & AST Diff Analysis
+
+ChangeEcho AI compares repository versions at the file, line, and Python AST symbol levels:
+- **GitHub diff workflow:** Clones the repository, verifies that `base_commit` (default `HEAD~1`) and `target_commit` (default `HEAD`) exist in Git history (failing explicitly on shallow clones missing history), computes unified diffs (`git diff --name-status -M`), and parses Python files with `ast`.
+- **ZIP snapshot workflow:** Compares a baseline ZIP repository snapshot (`baseline_repository_id`) against a target ZIP repository snapshot by relative path, detecting added, modified, deleted, renamed, and unchanged files without requiring Git history.
+- **AST capabilities:** Detects added/modified/deleted functions, async functions, methods, nested functions, classes, decorators, imports, and distinguishes signature changes from body-only changes without executing any source code.
+
+**Endpoints:**
+- `POST /api/v1/repositories/{repository_id}/analyze-changes`
+- `GET /api/v1/analyses/{analysis_id}/changes`
+- `GET /api/v1/analyses/{analysis_id}/diff`
+- `GET /api/v1/analyses/{analysis_id}/statistics`
+
+```bash
+curl -X POST http://localhost:8000/api/v1/repositories/2/analyze-changes \
+  -H "Content-Type: application/json" \
+  -d '{"baseline_repository_id": 1}'
+```
+
+**Known limitations:**
+- AST symbol-level diffing currently supports Python (`.py`) files only; other languages receive file/line-level diffs and a non-fatal unsupported-language note.
+- GitHub shallow clones (`--depth 1`) only contain the latest commit unless a deeper history is available.
+
 ## Local Installation & Startup
 
 ### 1. Backend (FastAPI)

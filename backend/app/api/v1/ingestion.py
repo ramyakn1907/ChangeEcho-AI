@@ -305,12 +305,23 @@ async def upload_zip_repository_endpoint(
             files=files,
         )
 
+        snapshot_files: dict[str, str] = {}
+        for item in files:
+            rel = item["relative_path"]
+            candidate = (project_root / rel).resolve()
+            if candidate.is_file() and item["size_bytes"] <= settings.MAX_DIFF_FILE_SIZE_BYTES:
+                try:
+                    snapshot_files[rel] = candidate.read_text(encoding="utf-8")
+                except (UnicodeDecodeError, OSError):
+                    pass
+
         repository.ingestion_status = IngestionStatus.COMPLETED
         repository.last_ingested_at = datetime.now(timezone.utc)
         repository.ingestion_error = None
         repository.ingestion_metadata = {
             "metadata": metadata,
             "files": files,
+            "snapshot_files": snapshot_files,
         }
         db.commit()
         db.refresh(repository)

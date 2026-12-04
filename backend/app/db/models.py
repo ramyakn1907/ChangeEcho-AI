@@ -6,7 +6,7 @@ import enum
 from datetime import datetime
 from typing import Any, Optional
 
-from sqlalchemy import JSON, DateTime, Enum, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, Boolean, DateTime, Enum, Float, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
@@ -44,6 +44,7 @@ class FileChangeType(str, enum.Enum):
     MODIFIED = "modified"
     DELETED = "deleted"
     RENAMED = "renamed"
+    UNCHANGED = "unchanged"
 
 
 class ImpactLevel(str, enum.Enum):
@@ -122,6 +123,7 @@ class Analysis(TimestampMixin, Base):
     target_commit: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    diff_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
     repository: Mapped["Repository"] = relationship(back_populates="analyses")
     changed_files: Mapped[list["ChangedFile"]] = relationship(
@@ -170,6 +172,7 @@ class ChangedFile(Base):
         index=True,
     )
     file_path: Mapped[str] = mapped_column(String(1024), nullable=False)
+    previous_file_path: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
     change_type: Mapped[FileChangeType] = mapped_column(
         Enum(FileChangeType, native_enum=False, length=32),
         nullable=False,
@@ -177,6 +180,10 @@ class ChangedFile(Base):
     old_content: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     new_content: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     language: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    added_lines: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    deleted_lines: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    diff_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    diff_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
     analysis: Mapped["Analysis"] = relationship(back_populates="changed_files")
     changed_symbols: Mapped[list["ChangedSymbol"]] = relationship(
@@ -199,8 +206,15 @@ class ChangedSymbol(Base):
     symbol_name: Mapped[str] = mapped_column(String(255), nullable=False)
     symbol_type: Mapped[str] = mapped_column(String(64), nullable=False)
     qualified_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    symbol_change_type: Mapped[str] = mapped_column(String(32), nullable=False, default="modified")
     start_line: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     end_line: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    old_start_line: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    old_end_line: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    signature_changed: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    old_signature: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    new_signature: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    metadata_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
     changed_file: Mapped["ChangedFile"] = relationship(back_populates="changed_symbols")
 
@@ -356,6 +370,7 @@ class TestExecution(Base):
     execution_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
     started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    diff_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

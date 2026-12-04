@@ -45,22 +45,58 @@ def check_database_connection() -> bool:
         return False
 
 
-def _ensure_sqlite_repository_columns() -> None:
-    """Add new Repository ingestion columns on existing SQLite databases without migrations."""
-    if not settings.DATABASE_URL.startswith("sqlite"):
-        return
-    expected_columns = {
-        "ingestion_status": "VARCHAR(32) NOT NULL DEFAULT 'pending'",
-        "last_ingested_at": "DATETIME",
-        "ingestion_error": "TEXT",
-        "ingestion_metadata": "JSON",
-    }
+def _ensure_sqlite_table_columns(table_name: str, expected_columns: dict[str, str]) -> None:
+    """Add missing columns to an existing SQLite table without destructive migrations."""
     with engine.begin() as conn:
-        rows = conn.execute(text("PRAGMA table_info(repositories)")).fetchall()
+        rows = conn.execute(text(f"PRAGMA table_info({table_name})")).fetchall()
         existing = {row[1] for row in rows}
         for col_name, col_def in expected_columns.items():
             if col_name not in existing:
-                conn.execute(text(f"ALTER TABLE repositories ADD COLUMN {col_name} {col_def}"))
+                conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_def}"))
+
+
+def _ensure_sqlite_schema_updates() -> None:
+    """Ensure new columns exist on SQLite tables created in earlier milestones."""
+    if not settings.DATABASE_URL.startswith("sqlite"):
+        return
+
+    _ensure_sqlite_table_columns(
+        "repositories",
+        {
+            "ingestion_status": "VARCHAR(32) NOT NULL DEFAULT 'pending'",
+            "last_ingested_at": "DATETIME",
+            "ingestion_error": "TEXT",
+            "ingestion_metadata": "JSON",
+        },
+    )
+    _ensure_sqlite_table_columns(
+        "analyses",
+        {
+            "diff_metadata": "JSON",
+        },
+    )
+    _ensure_sqlite_table_columns(
+        "changed_files",
+        {
+            "previous_file_path": "VARCHAR(1024)",
+            "added_lines": "INTEGER NOT NULL DEFAULT 0",
+            "deleted_lines": "INTEGER NOT NULL DEFAULT 0",
+            "diff_summary": "TEXT",
+            "diff_metadata": "JSON",
+        },
+    )
+    _ensure_sqlite_table_columns(
+        "changed_symbols",
+        {
+            "symbol_change_type": "VARCHAR(32) NOT NULL DEFAULT 'modified'",
+            "old_start_line": "INTEGER",
+            "old_end_line": "INTEGER",
+            "signature_changed": "BOOLEAN NOT NULL DEFAULT 0",
+            "old_signature": "TEXT",
+            "new_signature": "TEXT",
+            "metadata_json": "JSON",
+        },
+    )
 
 
 def init_db() -> None:
@@ -68,4 +104,4 @@ def init_db() -> None:
     import app.db.models  # noqa: F401
 
     Base.metadata.create_all(bind=engine)
-    _ensure_sqlite_repository_columns()
+    _ensure_sqlite_schema_updates()

@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     MAX_REPO_FILES: int = 5000
     MAX_FILE_SIZE_BYTES: int = 1_048_576
     MAX_CLONE_SIZE_MB: int = 250
+    MAX_DIFF_FILE_SIZE_BYTES: int = 524_288
 
     SANDBOX_IMAGE: str = "changeecho-sandbox:latest"
     SANDBOX_TIMEOUT_SECONDS: int = 60
