@@ -43,3 +43,10 @@ def check_database_connection() -> bool:
         return True
     except Exception:
         return False
+
+
+def init_db() -> None:
+    """Register all ORM models and create missing database tables."""
+    import app.db.models  # noqa: F401
+
+    Base.metadata.create_all(bind=engine)

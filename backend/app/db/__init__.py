@@ -1,1 +1,46 @@
-"""Database session and model definitions."""
+"""Database session, models, and initialization exports."""
+
+from app.db.models import (
+    Analysis,
+    AnalysisReport,
+    AnalysisStatus,
+    ChangedFile,
+    ChangedSymbol,
+    EvidenceRecord,
+    FileChangeType,
+    GraphEdge,
+    GraphNode,
+    ImpactFinding,
+    ImpactLevel,
+    Repository,
+    RepositorySourceType,
+    TestExecution,
+    TestResult,
+    TestSuggestion,
+)
+from app.db.session import Base, SessionLocal, check_database_connection, engine, get_db, init_db
+
+__all__ = [
+    "Analysis",
+    "AnalysisReport",
+    "AnalysisStatus",
+    "Base",
+    "ChangedFile",
+    "ChangedSymbol",
+    "EvidenceRecord",
+    "FileChangeType",
+    "GraphEdge",
+    "GraphNode",
+    "ImpactFinding",
+    "ImpactLevel",
+    "Repository",
+    "RepositorySourceType",
+    "SessionLocal",
+    "TestExecution",
+    "TestResult",
+    "TestSuggestion",
+    "check_database_connection",
+    "engine",
+    "get_db",
+    "init_db",
+]

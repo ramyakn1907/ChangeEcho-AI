@@ -1,0 +1,393 @@
+"""SQLAlchemy 2.0 ORM models for ChangeEcho AI."""
+
+from __future__ import annotations
+
+import enum
+from datetime import datetime
+from typing import Any, Optional
+
+from sqlalchemy import JSON, DateTime, Enum, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.db.session import Base
+
+
+class RepositorySourceType(str, enum.Enum):
+    """Supported repository ingestion sources."""
+
+    GITHUB = "github"
+    ZIP = "zip"
+
+
+class AnalysisStatus(str, enum.Enum):
+    """Lifecycle states for an analysis run."""
+
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
+class FileChangeType(str, enum.Enum):
+    """Git/diff file change classifications."""
+
+    ADDED = "added"
+    MODIFIED = "modified"
+    DELETED = "deleted"
+    RENAMED = "renamed"
+
+
+class ImpactLevel(str, enum.Enum):
+    """Severity levels for impact findings."""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+    CRITICAL = "critical"
+
+
+class TimestampMixin:
+    """Reusable created_at and updated_at columns."""
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class Repository(TimestampMixin, Base):
+    """Tracked software repository ingested via GitHub or ZIP."""
+
+    __tablename__ = "repositories"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_type: Mapped[RepositorySourceType] = mapped_column(
+        Enum(RepositorySourceType, native_enum=False, length=32),
+        nullable=False,
+    )
+    repository_url: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
+    default_branch: Mapped[str] = mapped_column(String(255), nullable=False, default="main")
+
+    analyses: Mapped[list["Analysis"]] = relationship(
+        back_populates="repository",
+        cascade="all, delete-orphan",
+    )
+
+
+class Analysis(TimestampMixin, Base):
+    """Single change-impact analysis run against a repository."""
+
+    __tablename__ = "analyses"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    repository_id: Mapped[int] = mapped_column(
+        ForeignKey("repositories.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    status: Mapped[AnalysisStatus] = mapped_column(
+        Enum(AnalysisStatus, native_enum=False, length=32),
+        nullable=False,
+        default=AnalysisStatus.PENDING,
+    )
+    base_commit: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    target_commit: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    repository: Mapped["Repository"] = relationship(back_populates="analyses")
+    changed_files: Mapped[list["ChangedFile"]] = relationship(
+        back_populates="analysis",
+        cascade="all, delete-orphan",
+    )
+    graph_nodes: Mapped[list["GraphNode"]] = relationship(
+        back_populates="analysis",
+        cascade="all, delete-orphan",
+    )
+    graph_edges: Mapped[list["GraphEdge"]] = relationship(
+        back_populates="analysis",
+        cascade="all, delete-orphan",
+    )
+    evidence_records: Mapped[list["EvidenceRecord"]] = relationship(
+        back_populates="analysis",
+        cascade="all, delete-orphan",
+    )
+    impact_findings: Mapped[list["ImpactFinding"]] = relationship(
+        back_populates="analysis",
+        cascade="all, delete-orphan",
+    )
+    test_suggestions: Mapped[list["TestSuggestion"]] = relationship(
+        back_populates="analysis",
+        cascade="all, delete-orphan",
+    )
+    test_executions: Mapped[list["TestExecution"]] = relationship(
+        back_populates="analysis",
+        cascade="all, delete-orphan",
+    )
+    reports: Mapped[list["AnalysisReport"]] = relationship(
+        back_populates="analysis",
+        cascade="all, delete-orphan",
+    )
+
+
+class ChangedFile(Base):
+    """File modified, added, deleted, or renamed within an analysis."""
+
+    __tablename__ = "changed_files"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    analysis_id: Mapped[int] = mapped_column(
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    file_path: Mapped[str] = mapped_column(String(1024), nullable=False)
+    change_type: Mapped[FileChangeType] = mapped_column(
+        Enum(FileChangeType, native_enum=False, length=32),
+        nullable=False,
+    )
+    old_content: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    new_content: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    language: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+
+    analysis: Mapped["Analysis"] = relationship(back_populates="changed_files")
+    changed_symbols: Mapped[list["ChangedSymbol"]] = relationship(
+        back_populates="changed_file",
+        cascade="all, delete-orphan",
+    )
+
+
+class ChangedSymbol(Base):
+    """AST-extracted code symbol affected within a changed file."""
+
+    __tablename__ = "changed_symbols"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    changed_file_id: Mapped[int] = mapped_column(
+        ForeignKey("changed_files.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    symbol_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    symbol_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    qualified_name: Mapped[str] = mapped_column(String(512), nullable=False)
+    start_line: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    end_line: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+
+    changed_file: Mapped["ChangedFile"] = relationship(back_populates="changed_symbols")
+
+
+class GraphNode(Base):
+    """Node in the dependency graph for an analysis."""
+
+    __tablename__ = "graph_nodes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    analysis_id: Mapped[int] = mapped_column(
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    node_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    node_identifier: Mapped[str] = mapped_column(String(512), nullable=False, index=True)
+    metadata_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+
+    analysis: Mapped["Analysis"] = relationship(back_populates="graph_nodes")
+    outgoing_edges: Mapped[list["GraphEdge"]] = relationship(
+        foreign_keys="GraphEdge.source_node_id",
+        back_populates="source_node",
+        cascade="all, delete-orphan",
+    )
+    incoming_edges: Mapped[list["GraphEdge"]] = relationship(
+        foreign_keys="GraphEdge.target_node_id",
+        back_populates="target_node",
+        cascade="all, delete-orphan",
+    )
+
+
+class GraphEdge(Base):
+    """Directed dependency edge between two GraphNode records."""
+
+    __tablename__ = "graph_edges"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    analysis_id: Mapped[int] = mapped_column(
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    source_node_id: Mapped[int] = mapped_column(
+        ForeignKey("graph_nodes.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    target_node_id: Mapped[int] = mapped_column(
+        ForeignKey("graph_nodes.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    relationship_type: Mapped[str] = mapped_column(String(64), nullable=False)
+
+    analysis: Mapped["Analysis"] = relationship(back_populates="graph_edges")
+    source_node: Mapped["GraphNode"] = relationship(
+        foreign_keys=[source_node_id],
+        back_populates="outgoing_edges",
+    )
+    target_node: Mapped["GraphNode"] = relationship(
+        foreign_keys=[target_node_id],
+        back_populates="incoming_edges",
+    )
+
+
+class EvidenceRecord(Base):
+    """Supporting evidence collected during change impact analysis."""
+
+    __tablename__ = "evidence_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    analysis_id: Mapped[int] = mapped_column(
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    source_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_reference: Mapped[str] = mapped_column(String(512), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    analysis: Mapped["Analysis"] = relationship(back_populates="evidence_records")
+
+
+class ImpactFinding(Base):
+    """Assessed impact on a component identified by graph and AI analysis."""
+
+    __tablename__ = "impact_findings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    analysis_id: Mapped[int] = mapped_column(
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    affected_component: Mapped[str] = mapped_column(String(512), nullable=False)
+    impact_level: Mapped[ImpactLevel] = mapped_column(
+        Enum(ImpactLevel, native_enum=False, length=32),
+        nullable=False,
+    )
+    explanation: Mapped[str] = mapped_column(Text, nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    evidence_reference: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    analysis: Mapped["Analysis"] = relationship(back_populates="impact_findings")
+
+
+class TestSuggestion(TimestampMixin, Base):
+    """Recommended or AI-generated regression test for an analysis."""
+
+    __tablename__ = "test_suggestions"
+    __test__ = False
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    analysis_id: Mapped[int] = mapped_column(
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    test_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    test_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    priority: Mapped[str] = mapped_column(String(32), nullable=False, default="medium")
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="suggested")
+    generated_test_code: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+    analysis: Mapped["Analysis"] = relationship(back_populates="test_suggestions")
+
+
+class TestExecution(Base):
+    """Sandbox test execution run associated with an analysis."""
+
+    __tablename__ = "test_executions"
+    __test__ = False
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    analysis_id: Mapped[int] = mapped_column(
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    execution_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    analysis: Mapped["Analysis"] = relationship(back_populates="test_executions")
+    results: Mapped[list["TestResult"]] = relationship(
+        back_populates="execution",
+        cascade="all, delete-orphan",
+    )
+
+
+class TestResult(Base):
+    """Individual test case outcome within a TestExecution."""
+
+    __tablename__ = "test_results"
+    __test__ = False
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    execution_id: Mapped[int] = mapped_column(
+        ForeignKey("test_executions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    test_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    output: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    duration: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+
+    execution: Mapped["TestExecution"] = relationship(back_populates="results")
+
+
+class AnalysisReport(Base):
+    """Evidence-backed summary report generated for an analysis."""
+
+    __tablename__ = "analysis_reports"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    analysis_id: Mapped[int] = mapped_column(
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+    risk_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    report_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    analysis: Mapped["Analysis"] = relationship(back_populates="reports")
