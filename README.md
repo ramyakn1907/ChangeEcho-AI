@@ -160,6 +160,29 @@ curl -X POST http://localhost:8000/api/v1/repositories/2/run-analysis \
 - If a stage fails after earlier analysis stages completed, the pipeline is marked `partially_completed` and preserves completed results; otherwise it is marked `failed`.
 - Execution runs in-process via FastAPI `BackgroundTasks` (no Celery/Redis required for initial deployment); long-running tasks do not survive server restarts.
 
+### AI Multi-Agent Framework Foundation
+
+ChangeEcho AI provides a reusable, vendor-neutral multi-agent framework under `backend/app/agents/` and `backend/app/services/agent_execution_service.py`:
+- **`BaseAgent`:** Abstract async interface (`execute(context, task_input, config) -> AgentResult`) with `agent_name`, `agent_description`, `agent_version`, `supported_task_types`, and `invoke_llm()` using `LLMProvider` (`MockLLMProvider` by default).
+- **`AnalysisContext`:** Session-free, JSON-serializable shared context holding repository metadata, diffs, symbols, graph summary, impact/risk findings, evidence, and previous agent results (prevents silent result overwrites).
+- **`AgentRegistry`:** Validates and indexes agents by unique name and supports task-type filtering.
+- **`AgentOrchestrator`:** Executes agents sequentially or in bounded parallel (`max_concurrency` via `asyncio.Semaphore`), enforces per-agent timeouts, respects `depends_on` ordering, and applies `stop_on_failure` or continue-on-failure policies.
+
+**Agent Endpoints:**
+- `GET /api/v1/agents`
+- `GET /api/v1/agents/{agent_name}`
+- `GET /api/v1/analyses/{analysis_id}/agents`
+- `POST /api/v1/analyses/{analysis_id}/agents/execute`
+
+```bash
+curl -X POST http://localhost:8000/api/v1/analyses/1/agents/execute \
+  -H "Content-Type: application/json" \
+  -d '{
+    "requests": [{"agent_name": "context_diagnostic", "task_input": {"task_type": "diagnostic_summary"}}],
+    "policy": {"sequential": true, "stop_on_failure": true, "timeout_seconds": 30.0, "max_concurrency": 3}
+  }'
+```
+
 ## Local Installation & Startup
 
 ### 1. Backend (FastAPI)

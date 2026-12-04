@@ -1,0 +1,298 @@
+"""Service layer bridging AnalysisContext, AgentOrchestrator, LLMProvider, and DB persistence."""
+
+from __future__ import annotations
+
+import threading
+from datetime import datetime, timezone
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.agents.base import BaseAgent
+from app.agents.context import AnalysisContext
+from app.agents.orchestrator import AgentOrchestrator
+from app.agents.registry import AgentRegistry, default_agent_registry
+from app.agents.schemas import (
+    AgentExecutionConfig,
+    AgentExecutionRequest,
+    AgentResult,
+    AgentStatus,
+    AgentTaskInput,
+    ExecutionPolicy,
+    OrchestratedExecutionSummary,
+)
+from app.db.models import (
+    AgentExecution,
+    Analysis,
+    ChangedFile,
+    ChangedSymbol,
+    EvidenceRecord,
+    GraphNode,
+    ImpactFinding,
+    Repository,
+)
+from app.services.graph_service import calculate_graph_statistics, detect_circular_dependencies
+from app.api.v1.graph import _load_nx_graph_from_db
+
+_AGENT_RUN_LOCK = threading.Lock()
+_ACTIVE_AGENT_ANALYSES: set[int] = set()
+
+
+class AnalysisNotFoundForAgentError(Exception):
+    """Raised when the target analysis_id does not exist."""
+
+
+class ConcurrentAgentExecutionError(Exception):
+    """Raised when agents are already executing for the same analysis_id."""
+
+
+class ContextDiagnosticAgent(BaseAgent):
+    """Built-in lightweight diagnostic agent verifying LLMProvider and AnalysisContext wiring."""
+
+    agent_name = "context_diagnostic"
+    agent_description = "Diagnostic foundation agent that summarizes AnalysisContext via the configured LLMProvider."
+    agent_version = "0.1.0"
+    supported_task_types = ("diagnostic_summary",)
+
+    async def execute(
+        self,
+        context: AnalysisContext,
+        task_input: AgentTaskInput,
+        config: AgentExecutionConfig | None = None,
+    ) -> AgentResult:
+        timeout = config.timeout_seconds if config else 30.0
+        prompt = (
+            f"Analysis {context.analysis_id}: {len(context.changed_files)} changed files, "
+            f"{len(context.impact_findings)} impact findings."
+        )
+        llm_resp = await self.invoke_llm(
+            prompt=prompt,
+            system_prompt="Provide a concise diagnostic summary.",
+            timeout_seconds=timeout,
+        )
+        return AgentResult(
+            agent_name=self.agent_name,
+            agent_version=self.agent_version,
+            status=AgentStatus.SUCCESS,
+            summary=llm_resp.content,
+            structured_output={
+                "changed_files_count": len(context.changed_files),
+                "impact_findings_count": len(context.impact_findings),
+                "provider": llm_resp.provider,
+            },
+            evidence_references=[
+                str(f.get("evidence_reference"))
+                for f in context.impact_findings
+                if f.get("evidence_reference")
+            ],
+            confidence_score=100.0,
+            model_used=llm_resp.model,
+        )
+
+
+def register_builtin_agents(registry: AgentRegistry = default_agent_registry) -> None:
+    """Register built-in foundation agents idempotently."""
+    try:
+        registry.get(ContextDiagnosticAgent.agent_name)
+    except Exception:
+        registry.register(ContextDiagnosticAgent())
+
+
+register_builtin_agents()
+
+
+def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
+    """Construct a session-free, JSON-serializable AnalysisContext from persisted analysis data."""
+    analysis = db.get(Analysis, analysis_id)
+    if analysis is None:
+        raise AnalysisNotFoundForAgentError(f"Analysis with id {analysis_id} was not found.")
+
+    repository = db.get(Repository, analysis.repository_id)
+    repo_meta = {
+        "id": repository.id if repository else analysis.repository_id,
+        "name": repository.name if repository else "unknown",
+        "source_type": repository.source_type.value if repository else "unknown",
+        "default_branch": repository.default_branch if repository else "main",
+    }
+
+    changed_files_rows = list(
+        db.execute(select(ChangedFile).where(ChangedFile.analysis_id == analysis.id)).scalars().all()
+    )
+    changed_files: list[dict[str, Any]] = []
+    changed_symbols: list[dict[str, Any]] = []
+
+    for cf in changed_files_rows:
+        changed_files.append(
+            {
+                "id": cf.id,
+                "file_path": cf.file_path,
+                "previous_file_path": cf.previous_file_path,
+                "change_type": cf.change_type.value,
+                "language": cf.language,
+                "added_lines": cf.added_lines,
+                "deleted_lines": cf.deleted_lines,
+            }
+        )
+        syms = list(
+            db.execute(select(ChangedSymbol).where(ChangedSymbol.changed_file_id == cf.id))
+            .scalars()
+            .all()
+        )
+        for s in syms:
+            changed_symbols.append(
+                {
+                    "file_path": cf.file_path,
+                    "symbol_name": s.symbol_name,
+                    "qualified_name": s.qualified_name,
+                    "symbol_type": s.symbol_type,
+                    "symbol_change_type": s.symbol_change_type,
+                    "signature_changed": s.signature_changed,
+                    "start_line": s.start_line,
+                    "end_line": s.end_line,
+                }
+            )
+
+    graph_summary: dict[str, Any] = {}
+    has_graph = (
+        db.execute(select(GraphNode.id).where(GraphNode.analysis_id == analysis.id).limit(1))
+        .scalar_one_or_none()
+        is not None
+    )
+    if has_graph:
+        graph, _ = _load_nx_graph_from_db(db, analysis)
+        cycles = detect_circular_dependencies(graph)
+        graph_summary = calculate_graph_statistics(graph, cycles)
+
+    findings_rows = list(
+        db.execute(select(ImpactFinding).where(ImpactFinding.analysis_id == analysis.id))
+        .scalars()
+        .all()
+    )
+    impact_findings: list[dict[str, Any]] = []
+    risk_findings: list[dict[str, Any]] = []
+    for f in findings_rows:
+        impact_findings.append(
+            {
+                "id": f.id,
+                "affected_component": f.affected_component,
+                "affected_file_path": f.affected_file_path,
+                "impact_score": f.impact_score,
+                "impact_level": f.impact_level.value,
+                "impact_type": f.impact_type,
+                "dependency_distance": f.dependency_distance,
+                "evidence_reference": f.evidence_reference,
+                "explanation": f.explanation,
+            }
+        )
+        if f.risk_score is not None:
+            risk_findings.append(
+                {
+                    "finding_id": f.id,
+                    "affected_component": f.affected_component,
+                    "risk_score": f.risk_score,
+                    "risk_level": f.risk_level,
+                    "evidence_confidence_score": f.evidence_confidence_score,
+                    "evidence_strength": f.evidence_strength,
+                }
+            )
+
+    evidence_rows = list(
+        db.execute(select(EvidenceRecord).where(EvidenceRecord.analysis_id == analysis.id))
+        .scalars()
+        .all()
+    )
+    evidence_records = [
+        {
+            "id": ev.id,
+            "finding_id": ev.finding_id,
+            "source_type": ev.source_type,
+            "source_reference": ev.source_reference,
+            "confidence": ev.confidence,
+            "quality_status": ev.quality_status,
+            "assessed_confidence": ev.assessed_confidence,
+        }
+        for ev in evidence_rows
+    ]
+
+    return AnalysisContext(
+        analysis_id=analysis.id,
+        repository_id=analysis.repository_id,
+        repository_metadata=repo_meta,
+        changed_files=changed_files,
+        changed_symbols=changed_symbols,
+        dependency_graph_summary=graph_summary,
+        impact_findings=impact_findings,
+        evidence_records=evidence_records,
+        risk_findings=risk_findings,
+        execution_metadata={
+            "base_commit": analysis.base_commit,
+            "target_commit": analysis.target_commit,
+            "analysis_status": analysis.status.value,
+        },
+    )
+
+
+async def execute_agents_for_analysis(
+    db: Session,
+    analysis_id: int,
+    requests: list[AgentExecutionRequest],
+    policy: ExecutionPolicy | None = None,
+    registry: AgentRegistry = default_agent_registry,
+) -> OrchestratedExecutionSummary:
+    """Build AnalysisContext, orchestrate requested agents, and persist AgentExecution rows."""
+    with _AGENT_RUN_LOCK:
+        if analysis_id in _ACTIVE_AGENT_ANALYSES:
+            raise ConcurrentAgentExecutionError(
+                f"Agents are already executing for analysis {analysis_id}."
+            )
+        _ACTIVE_AGENT_ANALYSES.add(analysis_id)
+
+    try:
+        context = build_analysis_context(db, analysis_id)
+        orchestrator = AgentOrchestrator(registry)
+        started_at = datetime.now(timezone.utc)
+        summary = await orchestrator.run(context=context, requests=requests, policy=policy)
+        completed_at = datetime.now(timezone.utc)
+
+        req_by_name = {r.agent_name: r for r in requests}
+        for res in summary.results:
+            req = req_by_name.get(res.agent_name)
+            db.add(
+                AgentExecution(
+                    analysis_id=analysis_id,
+                    agent_name=res.agent_name,
+                    agent_version=res.agent_version,
+                    execution_status=res.status.value,
+                    input_metadata=req.task_input.model_dump() if req else {},
+                    structured_output=res.structured_output,
+                    confidence_score=res.confidence_score,
+                    warnings=res.warnings,
+                    errors=res.errors,
+                    model_used=res.model_used,
+                    token_usage=res.token_usage,
+                    execution_duration=res.execution_duration_ms,
+                    started_at=started_at,
+                    completed_at=completed_at,
+                )
+            )
+        db.commit()
+        return summary
+    finally:
+        with _AGENT_RUN_LOCK:
+            _ACTIVE_AGENT_ANALYSES.discard(analysis_id)
+
+
+def list_agent_executions(db: Session, analysis_id: int) -> list[AgentExecution]:
+    """Return persisted AgentExecution rows for analysis_id."""
+    if db.get(Analysis, analysis_id) is None:
+        raise AnalysisNotFoundForAgentError(f"Analysis with id {analysis_id} was not found.")
+    return list(
+        db.execute(
+            select(AgentExecution)
+            .where(AgentExecution.analysis_id == analysis_id)
+            .order_by(AgentExecution.id.asc())
+        )
+        .scalars()
+        .all()
+    )

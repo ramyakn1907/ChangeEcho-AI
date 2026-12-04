@@ -1,6 +1,7 @@
 """Database session, models, and initialization exports."""
 
 from app.db.models import (
+    AgentExecution,
     Analysis,
     AnalysisReport,
     AnalysisStatus,
@@ -22,6 +23,7 @@ from app.db.models import (
 from app.db.session import Base, SessionLocal, check_database_connection, engine, get_db, init_db
 
 __all__ = [
+    "AgentExecution",
     "Analysis",
     "AnalysisReport",
     "AnalysisStatus",

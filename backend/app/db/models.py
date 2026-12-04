@@ -164,6 +164,10 @@ class Analysis(TimestampMixin, Base):
         back_populates="analysis",
         cascade="all, delete-orphan",
     )
+    agent_executions: Mapped[list["AgentExecution"]] = relationship(
+        back_populates="analysis",
+        cascade="all, delete-orphan",
+    )
 
 
 class ChangedFile(Base):
@@ -465,3 +469,36 @@ class AnalysisReport(Base):
     )
 
     analysis: Mapped["Analysis"] = relationship(back_populates="reports")
+
+
+class AgentExecution(Base):
+    """Persisted execution record for an AI agent run against an analysis."""
+
+    __tablename__ = "agent_executions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    analysis_id: Mapped[int] = mapped_column(
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    agent_name: Mapped[str] = mapped_column(String(128), nullable=False, index=True)
+    agent_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    execution_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    input_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    structured_output: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    confidence_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    warnings: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    errors: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    model_used: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    token_usage: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    execution_duration: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    analysis: Mapped["Analysis"] = relationship(back_populates="agent_executions")

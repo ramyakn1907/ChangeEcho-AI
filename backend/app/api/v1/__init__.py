@@ -2,6 +2,7 @@
 
 from fastapi import APIRouter
 
+from app.api.v1.agents import router as agents_router
 from app.api.v1.analyses import router as analyses_router
 from app.api.v1.graph import router as graph_router
 from app.api.v1.health import router as health_router
@@ -20,3 +21,4 @@ api_router.include_router(graph_router, tags=["graph"])
 api_router.include_router(impact_router, tags=["impact"])
 api_router.include_router(risk_router, tags=["risk"])
 api_router.include_router(orchestration_router, tags=["orchestration"])
+api_router.include_router(agents_router, tags=["agents"])
