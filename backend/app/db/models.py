@@ -421,6 +421,20 @@ class TestExecution(Base):
     retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     pipeline_state_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     diff_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    selected_code_ids_json: Mapped[Optional[list[str]]] = mapped_column(JSON, nullable=True)
+    language: Mapped[str] = mapped_column(String(32), nullable=False, default="python")
+    framework: Mapped[str] = mapped_column(String(32), nullable=False, default="pytest")
+    explicit_approval: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    approved_by: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    approval_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    approved_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    queued_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    timeout_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
+    max_test_count: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    execution_summary_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    error_details: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    logs_json: Mapped[Optional[list[dict[str, Any]]]] = mapped_column(JSON, nullable=True)
+    execution_metadata_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),

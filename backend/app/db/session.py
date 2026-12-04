@@ -144,6 +144,25 @@ def _ensure_sqlite_schema_updates() -> None:
             "metadata_json": "JSON",
         },
     )
+    _ensure_sqlite_table_columns(
+        "test_executions",
+        {
+            "selected_code_ids_json": "JSON",
+            "language": "VARCHAR(32) NOT NULL DEFAULT 'python'",
+            "framework": "VARCHAR(32) NOT NULL DEFAULT 'pytest'",
+            "explicit_approval": "BOOLEAN NOT NULL DEFAULT 0",
+            "approved_by": "VARCHAR(128)",
+            "approval_notes": "TEXT",
+            "approved_at": "DATETIME",
+            "queued_at": "DATETIME",
+            "timeout_seconds": "INTEGER NOT NULL DEFAULT 60",
+            "max_test_count": "INTEGER NOT NULL DEFAULT 50",
+            "execution_summary_json": "JSON",
+            "error_details": "TEXT",
+            "logs_json": "JSON",
+            "execution_metadata_json": "JSON",
+        },
+    )
 
 
 def init_db() -> None:

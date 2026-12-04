@@ -243,6 +243,31 @@ The `test_case_generation` agent (`v1.0.0`) converts Test Strategy recommendatio
   - `GET /api/v1/analyses/{analysis_id}/generated-test-code/{code_id}` (returns a single generated test code artifact).
 - **Limitations:** Generated code is statically AST-validated only and is never automatically executed; templates missing concrete module signatures require human completion before running in CI.
 
+## Test Execution Engine Foundation
+
+ChangeEcho AI provides a controlled Test Execution Engine foundation that validates, approves, queues, and tracks generated test execution requests without executing generated code directly.
+
+- **Explicit Approval Workflow:**
+  - Generated code existence never implies execution approval.
+  - Execution requests require `explicit_approval=true` and a non-empty `approved_by` identity.
+  - Artifacts flagged `human_review_required=true` or `needs_review` additionally require `review_acknowledged=true`.
+  - Ownership, AST syntax/safety, language/framework (`python`/`pytest`), timeout (`5..600s`), `max_test_count` (`1..200`), and duplicate active request checks are enforced before queueing.
+- **Execution Lifecycle & State Transitions:**
+  - `PENDING` -> `APPROVED` | `REJECTED` | `CANCELLED`
+  - `APPROVED` -> `QUEUED`
+  - `QUEUED` -> `PREPARING` | `CANCELLED`
+  - `PREPARING` -> `RUNNING` | `FAILED` | `TIMED_OUT`
+  - `RUNNING` -> `COMPLETED` | `FAILED` | `CANCELLED` | `TIMED_OUT`
+- **API Endpoints:**
+  - `POST /api/v1/analyses/{analysis_id}/test-executions` — validate approval/safety and queue a test execution request.
+  - `GET /api/v1/analyses/{analysis_id}/test-executions` — retrieve execution history with `status`, `limit`, and `offset` filters.
+  - `GET /api/v1/test-executions/{execution_id}` — retrieve execution lifecycle details.
+  - `POST /api/v1/test-executions/{execution_id}/cancel` — cancel an eligible `pending` or `queued` execution.
+  - `GET /api/v1/test-executions/{execution_id}/results` — retrieve persisted `TestResult` items and lifecycle logs.
+- **Current Limitations & Future Docker Sandbox Integration:**
+  - **No code execution occurs in this stage:** `execution_enabled` is always `false` and `sandbox_mode` is `preparation_only`. The engine never invokes `exec`, `eval`, `compile`, `subprocess`, shell commands, or dynamic imports on generated test code.
+  - Actual isolated test execution will be implemented in a future Docker-based sandbox runner milestone.
+
 ### Dependency & Impact Reasoning Agent
 
 The `dependency_impact` agent (`v1.0.0`) traces direct and transitive downstream dependents over the persisted NetworkX dependency graph, computes deduplicated blast-radius metrics, and prioritizes exposed components:
@@ -303,6 +328,31 @@ The `test_case_generation` agent (`v1.0.0`) converts Test Strategy recommendatio
   - `GET /api/v1/analyses/{analysis_id}/generated-test-code` (supports `language`, `framework`, `validation_status`, `generation_mode`, `human_review_required`, `limit`, and `offset`).
   - `GET /api/v1/analyses/{analysis_id}/generated-test-code/{code_id}` (returns a single generated test code artifact).
 - **Limitations:** Generated code is statically AST-validated only and is never automatically executed; templates missing concrete module signatures require human completion before running in CI.
+
+## Test Execution Engine Foundation
+
+ChangeEcho AI provides a controlled Test Execution Engine foundation that validates, approves, queues, and tracks generated test execution requests without executing generated code directly.
+
+- **Explicit Approval Workflow:**
+  - Generated code existence never implies execution approval.
+  - Execution requests require `explicit_approval=true` and a non-empty `approved_by` identity.
+  - Artifacts flagged `human_review_required=true` or `needs_review` additionally require `review_acknowledged=true`.
+  - Ownership, AST syntax/safety, language/framework (`python`/`pytest`), timeout (`5..600s`), `max_test_count` (`1..200`), and duplicate active request checks are enforced before queueing.
+- **Execution Lifecycle & State Transitions:**
+  - `PENDING` -> `APPROVED` | `REJECTED` | `CANCELLED`
+  - `APPROVED` -> `QUEUED`
+  - `QUEUED` -> `PREPARING` | `CANCELLED`
+  - `PREPARING` -> `RUNNING` | `FAILED` | `TIMED_OUT`
+  - `RUNNING` -> `COMPLETED` | `FAILED` | `CANCELLED` | `TIMED_OUT`
+- **API Endpoints:**
+  - `POST /api/v1/analyses/{analysis_id}/test-executions` — validate approval/safety and queue a test execution request.
+  - `GET /api/v1/analyses/{analysis_id}/test-executions` — retrieve execution history with `status`, `limit`, and `offset` filters.
+  - `GET /api/v1/test-executions/{execution_id}` — retrieve execution lifecycle details.
+  - `POST /api/v1/test-executions/{execution_id}/cancel` — cancel an eligible `pending` or `queued` execution.
+  - `GET /api/v1/test-executions/{execution_id}/results` — retrieve persisted `TestResult` items and lifecycle logs.
+- **Current Limitations & Future Docker Sandbox Integration:**
+  - **No code execution occurs in this stage:** `execution_enabled` is always `false` and `sandbox_mode` is `preparation_only`. The engine never invokes `exec`, `eval`, `compile`, `subprocess`, shell commands, or dynamic imports on generated test code.
+  - Actual isolated test execution will be implemented in a future Docker-based sandbox runner milestone.
 
 ## Local Installation & Startup
 
