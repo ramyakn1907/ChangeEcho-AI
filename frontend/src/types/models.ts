@@ -346,38 +346,327 @@ export interface DependencyEdge {
   weight?: number;
 }
 
+export type ImpactLevel = 'informational' | 'low' | 'medium' | 'high' | 'critical' | string;
+
+export type EvidenceStrength =
+  | 'strong'
+  | 'moderate'
+  | 'weak'
+  | 'insufficient'
+  | 'conflicting'
+  | string;
+
+export interface ImpactEvidence {
+  id?: number | null;
+  source_type: string;
+  source_reference: string;
+  content: string;
+  confidence: number;
+  metadata: Record<string, unknown>;
+  created_at?: string | null;
+}
+
+export interface ImpactPath {
+  origin_node_id?: string | null;
+  affected_node_id?: string | null;
+  path_nodes: string[];
+  relationship_types: string[];
+  source_file_paths: string[];
+  depth: number;
+  changed_symbol: Record<string, unknown>;
+}
+
 export interface ImpactFinding {
   id: number;
   analysis_id: number;
-  impact_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | string;
-  title: string;
-  affected_component: string;
-  explanation: string;
-  evidence_reference?: string | null;
   origin_node_id?: string | null;
   affected_node_id?: string | null;
+  affected_component: string;
   affected_file_path?: string | null;
   affected_symbol?: string | null;
   impact_score: number;
+  severity: ImpactLevel;
   impact_type: string;
   dependency_distance: number;
-  evidence_strength?: string | null;
-  evidence_confidence_score?: number | null;
-  risk_score?: number | null;
-  risk_level?: string | null;
+  confidence: number;
+  explanation: string;
+  evidence_reference?: string | null;
+  impact_path: ImpactPath;
+  metadata: Record<string, unknown>;
+  created_at?: string | null;
+}
+
+export interface ImpactStatistics {
+  total_impacted_components: number;
+  direct_impacts: number;
+  indirect_impacts: number;
+  findings_by_severity: Record<string, number>;
+  findings_by_file: Record<string, number>;
+  findings_by_symbol_type: Record<string, number>;
+  average_impact_score: number;
+  highest_impact_score: number;
+  maximum_dependency_depth: number;
+  resolved_relationships: number;
+  unresolved_relationships: number;
+  findings_with_incomplete_evidence: number;
+}
+
+export interface ImpactWarning {
+  file_path: string;
+  message: string;
+}
+
+export interface ImpactAnalysisResponse {
+  analysis_id: number;
+  total_findings: number;
+  statistics: ImpactStatistics;
+  findings: ImpactFinding[];
+  warnings: ImpactWarning[];
+}
+
+export interface DependencyEvidenceReference {
+  reference_id: string;
+  source_type: string;
+  file_path?: string | null;
+  description: string;
+}
+
+export interface DependencyPath {
+  origin_node_id: string;
+  impacted_node_id: string;
+  path_nodes: string[];
+  relationship_types: string[];
+  path_length: number;
+  is_direct: boolean;
+  resolution_status: string;
+  evidence_references: string[];
+}
+
+export interface DependencyImpactFinding {
+  node_id: string;
+  name: string;
+  qualified_name: string;
+  node_type: string;
+  file_path?: string | null;
+  impact_type: string;
+  path_length: number;
+  distinct_paths_count: number;
+  relationship_types: string[];
+  existing_impact_score?: number | null;
+  evidence_confidence?: number | null;
+  priority_score: number;
+  resolution_status: string;
+  impact_finding_id?: number | null;
+}
+
+export interface BlastRadiusSummary {
+  changed_nodes_count: number;
+  direct_dependents_count: number;
+  transitive_dependents_count: number;
+  impacted_files_count: number;
+  impacted_symbols_count: number;
+  unresolved_dependencies_count: number;
+  affected_by_relationship_type: Record<string, number>;
+  highest_exposure_components: string[];
+  calculation_method: string;
+}
+
+export interface ImpactReasoningConclusion {
+  conclusion_text: string;
+  category: string;
+  confidence_score: number;
+  supporting_graph_nodes: string[];
+  supporting_graph_edges: string[];
+  impact_finding_ids: number[];
+  evidence_record_ids: number[];
+  dependency_path: string[];
+  verification_status: string;
+}
+
+export interface DependencyImpactOutput {
+  executive_summary: string;
+  analysis_mode: string;
+  changed_components: string[];
+  direct_dependents: DependencyImpactFinding[];
+  transitive_dependents: DependencyImpactFinding[];
+  dependency_paths: DependencyPath[];
+  highest_exposure_components: DependencyImpactFinding[];
+  blast_radius_summary: BlastRadiusSummary;
+  unresolved_dependencies: DependencyImpactFinding[];
+  conclusions: ImpactReasoningConclusion[];
+  evidence_references: DependencyEvidenceReference[];
+  confidence_assessment: number;
+  investigation_recommendations: string[];
+  limitations: string[];
+}
+
+export interface DependencyImpactReport {
+  analysis_id: number;
+  agent_name: string;
+  agent_version: string;
+  execution_status: string;
+  model_used?: string | null;
+  confidence_score: number;
+  total_direct_dependents: number;
+  total_transitive_dependents: number;
+  total_dependency_paths: number;
+  output: DependencyImpactOutput;
+}
+
+export interface EvidenceIssue {
+  issue_type: string;
+  description: string;
+  finding_id?: number | null;
+  evidence_ids: number[];
+  importance: string;
+  suggested_investigation: string;
+}
+
+export interface EvidenceQuality {
+  finding_id: number;
+  affected_component: string;
+  strength: EvidenceStrength;
+  confidence_score: number;
+  total_records: number;
+  unique_records: number;
+  duplicate_records: number;
+  summary: string;
+  issues: EvidenceIssue[];
+  assessed_at?: string | null;
+}
+
+export interface EvidenceAssessmentResponse {
+  analysis_id: number;
+  total_findings: number;
+  average_confidence_score: number;
+  evidence_quality_distribution: Record<string, number>;
+  total_issues: number;
+  low_confidence_finding_ids: number[];
+  assessments: EvidenceQuality[];
+  issues: EvidenceIssue[];
+}
+
+export interface RiskFactor {
+  factor_type: string;
+  description: string;
+  weight: number;
+  severity: string;
 }
 
 export interface RiskFinding {
   finding_id: number;
   affected_component: string;
   affected_file_path?: string | null;
+  impact_score: number;
+  evidence_confidence_score: number;
+  evidence_strength: EvidenceStrength;
   risk_score: number;
-  risk_level: string;
-  evidence_confidence_score?: number | null;
-  evidence_strength?: string | null;
-  risk_factors: string[];
+  risk_level: ImpactLevel;
+  risk_factors: RiskFactor[];
+  risk_explanation: string;
   recommendations: string[];
   low_confidence_warning?: string | null;
+  assessed_at?: string | null;
+}
+
+export interface RiskStatistics {
+  total_findings: number;
+  risk_distribution: Record<string, number>;
+  evidence_quality_distribution: Record<string, number>;
+  average_risk_score: number;
+  highest_risk_score: number;
+  average_evidence_confidence: number;
+  low_confidence_findings_count: number;
+}
+
+export interface RiskWarning {
+  finding_id?: number | null;
+  message: string;
+}
+
+export interface RiskReportResponse {
+  analysis_id: number;
+  assessed_at?: string | null;
+  total_findings: number;
+  statistics: RiskStatistics;
+  highest_risk_findings: RiskFinding[];
+  low_confidence_findings: RiskFinding[];
+  missing_evidence_summary: Record<string, number>;
+  conflicting_evidence_summary: Record<string, number>;
+  recommended_actions: string[];
+  findings: RiskFinding[];
+  warnings: RiskWarning[];
+}
+
+export interface RiskMitigationRecommendation {
+  action: string;
+  priority: string;
+  target_component?: string | null;
+  rationale: string;
+}
+
+export interface RiskItem {
+  risk_id: string;
+  title: string;
+  description: string;
+  risk_category: string;
+  severity: ImpactLevel;
+  confidence: string;
+  confidence_score: number;
+  affected_files: string[];
+  affected_symbols: string[];
+  related_impact_finding_ids: number[];
+  related_dependency_paths: string[][];
+  evidence_references: string[];
+  potential_consequences: string[];
+  recommended_mitigations: RiskMitigationRecommendation[];
+  human_review_required: boolean;
+  traceable_explanation: string;
+}
+
+export interface RiskAssessmentSummary {
+  overall_risk_level: ImpactLevel;
+  existing_average_risk_score: number;
+  existing_highest_risk_score: number;
+  critical_count: number;
+  high_count: number;
+  medium_count: number;
+  low_count: number;
+  informational_count: number;
+  high_confidence_concerns_count: number;
+  low_confidence_concerns_count: number;
+  unresolved_dependencies_count: number;
+  required_mitigations: string[];
+  human_review_recommendations: string[];
+  release_blockers: string[];
+  release_readiness_note: string;
+}
+
+export interface RiskAssessmentOutput {
+  executive_summary: string;
+  analysis_mode: string;
+  risk_items: RiskItem[];
+  evidence_references: Array<{
+    reference_id: string;
+    source_type: string;
+    file_path?: string | null;
+    description: string;
+  }>;
+  release_readiness: RiskAssessmentSummary;
+  confidence_assessment: number;
+  limitations: string[];
+}
+
+export interface RiskAssessmentReport {
+  analysis_id: number;
+  agent_name: string;
+  agent_version: string;
+  execution_status: string;
+  model_used?: string | null;
+  confidence_score: number;
+  total_risk_items: number;
+  filtered_risk_items: number;
+  output: RiskAssessmentOutput;
 }
 
 export interface TestSuggestion {

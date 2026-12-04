@@ -27,17 +27,13 @@ const ScopedPlaceholder: React.FC<{ title: string; description: string }> = ({
 
 import { AnalysisDetailPage } from './AnalysisDetailPage';
 import { DependencyGraphPage as LiveDependencyGraphPage } from './DependencyGraphPage';
+import { ImpactAnalysisPage as LiveImpactAnalysisPage } from '../impact/ImpactAnalysisPage';
 
 export const AnalysisOverviewPage: React.FC = () => <AnalysisDetailPage section="overview" />;
 
 export const DependencyGraphPage: React.FC = () => <LiveDependencyGraphPage />;
 
-export const ImpactAnalysisPage: React.FC = () => (
-  <ScopedPlaceholder
-    title="Impact Analysis"
-    description="Direct and transitive blast radius, evidence confidence, and risk findings."
-  />
-);
+export const ImpactAnalysisPage: React.FC = () => <LiveImpactAnalysisPage />;
 
 export const TestDiscoveryPage: React.FC = () => (
   <ScopedPlaceholder

@@ -46,6 +46,15 @@ npm run build
 - `GraphNodeDetailsPanel`: Fetches node metadata, direct dependencies/dependents, and on-demand transitive traversals.
 - `GraphStatisticsPanel` & `GraphCyclesPanel`: Render backend graph metrics and NetworkX-detected circular import cycles.
 
+## Impact Analysis, Risk & Evidence Inspection Architecture
+
+- `ImpactAnalysisPage` (`/analysis/:analysisId/impact`): Coordinates impact analysis, evidence quality assessment, deterministic risk scoring, and AI agent outputs (`dependency_impact`, `risk_assessment`).
+- `ImpactScorePanel` & `ImpactFindingsPanel`: Display heuristic impact score distributions and searchable, filterable findings with client-side pagination.
+- `ImpactFindingDetailsPanel`: Fetches finding detail, traced dependency path, and confirmed evidence records while highlighting low-confidence/unresolved findings requiring human review.
+- `DependencyImpactPanel`: Visualizes `dependency_impact` agent blast radius, direct/transitive dependents, and `existing_impact_score` vs `priority_score`.
+- `RiskAnalysisPanel` & `RiskAssessmentPanel`: Keep deterministic `RiskFinding` records clearly separated from `risk_assessment` agent reports, release blockers, and mitigations.
+- `EvidenceQualityPanel`: Displays evidence strength distribution (`strong`, `moderate`, `weak`, `insufficient`, `conflicting`) and flagged evidence issues.
+
 ## Routes
 
 - `/` — System Overview dashboard
@@ -56,8 +65,9 @@ npm run build
 - `/analysis/:analysisId/diff` — Unified diff viewer with line numbers and warnings
 - `/analysis/:analysisId/symbols` — AST changed symbols table with signature diffs
 - `/analysis/:analysisId/dependencies` — Interactive dependency graph visualization
+- `/analysis/:analysisId/impact` — Impact, dependency reasoning, risk & evidence analysis
 
-## Integrated Analysis & Graph Endpoints
+## Integrated Endpoints
 
 - `POST /api/v1/repositories/{repository_id}/analyze-changes`
 - `GET /api/v1/analyses/{analysis_id}/changes`
@@ -72,3 +82,18 @@ npm run build
 - `GET /api/v1/analyses/{analysis_id}/graph/nodes/{node_id}`
 - `GET /api/v1/analyses/{analysis_id}/graph/nodes/{node_id}/dependencies`
 - `GET /api/v1/analyses/{analysis_id}/graph/nodes/{node_id}/dependents`
+- `POST /api/v1/analyses/{analysis_id}/analyze-impact`
+- `GET /api/v1/analyses/{analysis_id}/impact`
+- `GET /api/v1/analyses/{analysis_id}/impact/statistics`
+- `GET /api/v1/analyses/{analysis_id}/impact/{finding_id}`
+- `GET /api/v1/analyses/{analysis_id}/impact/{finding_id}/evidence`
+- `GET /api/v1/analyses/{analysis_id}/impact/{finding_id}/path`
+- `GET /api/v1/analyses/{analysis_id}/dependency-impact`
+- `POST /api/v1/analyses/{analysis_id}/assess-evidence`
+- `GET /api/v1/analyses/{analysis_id}/evidence-quality`
+- `GET /api/v1/analyses/{analysis_id}/evidence-issues`
+- `POST /api/v1/analyses/{analysis_id}/analyze-risk`
+- `GET /api/v1/analyses/{analysis_id}/risk`
+- `GET /api/v1/analyses/{analysis_id}/risk/statistics`
+- `GET /api/v1/analyses/{analysis_id}/risk/{finding_id}`
+- `GET /api/v1/analyses/{analysis_id}/risk-assessment`
