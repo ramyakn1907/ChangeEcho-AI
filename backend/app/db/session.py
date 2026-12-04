@@ -167,6 +167,9 @@ def _ensure_sqlite_schema_updates() -> None:
             "stderr": "TEXT",
             "output_truncated": "BOOLEAN NOT NULL DEFAULT 0",
             "timed_out": "BOOLEAN NOT NULL DEFAULT 0",
+            "parent_execution_id": "INTEGER REFERENCES test_executions(id) ON DELETE SET NULL",
+            "retry_attempt": "INTEGER NOT NULL DEFAULT 0",
+            "retry_reason": "TEXT",
         },
     )
     _ensure_sqlite_table_columns(

@@ -441,6 +441,13 @@ class TestExecution(Base):
     stderr: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     output_truncated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     timed_out: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    parent_execution_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("test_executions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    retry_attempt: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    retry_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -581,3 +588,72 @@ class GeneratedTestCodeRecord(Base):
     )
 
     analysis: Mapped["Analysis"] = relationship(back_populates="generated_test_codes")
+
+
+class ExecutionOrchestration(Base):
+    """Persisted test execution orchestration run derived from an approved RegressionPlan."""
+
+    __tablename__ = "execution_orchestrations"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    analysis_id: Mapped[int] = mapped_column(
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    regression_plan_id: Mapped[int] = mapped_column(
+        ForeignKey("analysis_reports.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    execution_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="sequential")
+    orchestration_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    concurrency_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    batch_size: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    total_tests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    approved_tests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    blocked_tests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    completed_tests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    passed_tests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_tests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    skipped_tests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cancelled_tests: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    progress_percentage: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    retry_policy: Mapped[str] = mapped_column(String(32), nullable=False, default="none")
+    configuration_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    blocked_tests_json: Mapped[Optional[list[dict[str, Any]]]] = mapped_column(JSON, nullable=True)
+    error_summary: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    batches: Mapped[list["ExecutionBatchRecord"]] = relationship(
+        back_populates="orchestration",
+        cascade="all, delete-orphan",
+        order_by="ExecutionBatchRecord.sequence_number.asc()",
+    )
+
+
+class ExecutionBatchRecord(Base):
+    """Single deterministic execution batch within an ExecutionOrchestration."""
+
+    __tablename__ = "execution_batch_records"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    orchestration_id: Mapped[int] = mapped_column(
+        ForeignKey("execution_orchestrations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    sequence_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
+    execution_ids_json: Mapped[Optional[list[int]]] = mapped_column(JSON, nullable=True)
+    result_summary_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    orchestration: Mapped["ExecutionOrchestration"] = relationship(back_populates="batches")

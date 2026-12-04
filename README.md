@@ -363,6 +363,29 @@ Prioritizes discovered, generated, and manual tests using evidence-backed impact
   - `GET /api/v1/regression-plans/{plan_id}/excluded-tests` (`limit`, `offset`)
 - **Known Limitations:** Prioritization does not execute tests; estimated execution duration is `null` when historical `TestResult.duration` records are absent.
 
+## Test Execution Orchestration & Parallel Execution Management
+
+Coordinates approved regression plans into controlled execution batches using `ExecutionApprovalService`, `TestExecutionService`, and `SandboxExecutionEngine`. **Selecting a regression plan never automatically authorizes test execution.**
+
+- **Execution Modes:** `SEQUENTIAL` (1 test per batch), `PARALLEL` (grouped by `max_concurrency`, max 8), `BATCHED` (configurable `batch_size`, optional `concurrent_within_batch`).
+- **Approval & Integrity Validation:**
+  - Every test requires an explicit `TestApprovalGrant` (`explicit_approval=true`, non-empty `approved_by`, `review_acknowledged=true` when flagged).
+  - Verifies `expected_code_sha256` (blocks code changed after approval) and re-runs AST syntax/safety validation.
+  - Verifies Docker sandbox readiness (`check_sandbox_readiness`) before starting execution.
+- **Controlled Concurrency & Isolation:** Uses bounded `ThreadPoolExecutor` workers where each worker opens an independent SQLAlchemy session and an isolated temporary workspace via `SandboxWorkspaceManager`.
+- **Retry Policies:** `NONE`, `RETRY_FAILED`, and `RETRY_TRANSIENT_ONLY` (bounded by `max_retries`, never retrying cancelled, approval, safety, or invalid-code failures; links retries via `parent_execution_id` without overwriting original history).
+- **Cancellation & Progress:** Idempotent cancellation stops pending batches, cancels eligible executions, cleans up workspaces, and preserves completed results. Progress percentages are computed strictly from persisted `TestExecution` records.
+- **API Endpoints:**
+  - `POST /api/v1/regression-plans/{plan_id}/orchestrate`
+  - `POST /api/v1/orchestrations/{orchestration_id}/start`
+  - `GET /api/v1/orchestrations/{orchestration_id}`
+  - `GET /api/v1/orchestrations/{orchestration_id}/status`
+  - `GET /api/v1/orchestrations/{orchestration_id}/batches`
+  - `POST /api/v1/orchestrations/{orchestration_id}/cancel`
+  - `POST /api/v1/orchestrations/{orchestration_id}/retry-failed`
+  - `GET /api/v1/analyses/{analysis_id}/orchestrations`
+- **Known Limitations:** Real execution requires Docker daemon readiness (`SANDBOX_ENABLED=true` and local sandbox image present); automated tests use mocked Docker clients.
+
 ### Dependency & Impact Reasoning Agent
 
 The `dependency_impact` agent (`v1.0.0`) traces direct and transitive downstream dependents over the persisted NetworkX dependency graph, computes deduplicated blast-radius metrics, and prioritizes exposed components:
@@ -543,6 +566,29 @@ Prioritizes discovered, generated, and manual tests using evidence-backed impact
   - `GET /api/v1/regression-plans/{plan_id}/selected-tests` (`limit`, `offset`)
   - `GET /api/v1/regression-plans/{plan_id}/excluded-tests` (`limit`, `offset`)
 - **Known Limitations:** Prioritization does not execute tests; estimated execution duration is `null` when historical `TestResult.duration` records are absent.
+
+## Test Execution Orchestration & Parallel Execution Management
+
+Coordinates approved regression plans into controlled execution batches using `ExecutionApprovalService`, `TestExecutionService`, and `SandboxExecutionEngine`. **Selecting a regression plan never automatically authorizes test execution.**
+
+- **Execution Modes:** `SEQUENTIAL` (1 test per batch), `PARALLEL` (grouped by `max_concurrency`, max 8), `BATCHED` (configurable `batch_size`, optional `concurrent_within_batch`).
+- **Approval & Integrity Validation:**
+  - Every test requires an explicit `TestApprovalGrant` (`explicit_approval=true`, non-empty `approved_by`, `review_acknowledged=true` when flagged).
+  - Verifies `expected_code_sha256` (blocks code changed after approval) and re-runs AST syntax/safety validation.
+  - Verifies Docker sandbox readiness (`check_sandbox_readiness`) before starting execution.
+- **Controlled Concurrency & Isolation:** Uses bounded `ThreadPoolExecutor` workers where each worker opens an independent SQLAlchemy session and an isolated temporary workspace via `SandboxWorkspaceManager`.
+- **Retry Policies:** `NONE`, `RETRY_FAILED`, and `RETRY_TRANSIENT_ONLY` (bounded by `max_retries`, never retrying cancelled, approval, safety, or invalid-code failures; links retries via `parent_execution_id` without overwriting original history).
+- **Cancellation & Progress:** Idempotent cancellation stops pending batches, cancels eligible executions, cleans up workspaces, and preserves completed results. Progress percentages are computed strictly from persisted `TestExecution` records.
+- **API Endpoints:**
+  - `POST /api/v1/regression-plans/{plan_id}/orchestrate`
+  - `POST /api/v1/orchestrations/{orchestration_id}/start`
+  - `GET /api/v1/orchestrations/{orchestration_id}`
+  - `GET /api/v1/orchestrations/{orchestration_id}/status`
+  - `GET /api/v1/orchestrations/{orchestration_id}/batches`
+  - `POST /api/v1/orchestrations/{orchestration_id}/cancel`
+  - `POST /api/v1/orchestrations/{orchestration_id}/retry-failed`
+  - `GET /api/v1/analyses/{analysis_id}/orchestrations`
+- **Known Limitations:** Real execution requires Docker daemon readiness (`SANDBOX_ENABLED=true` and local sandbox image present); automated tests use mocked Docker clients.
 
 ## Local Installation & Startup
 
