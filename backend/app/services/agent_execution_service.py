@@ -13,6 +13,7 @@ from app.agents.base import BaseAgent
 from app.agents.change_understanding_agent import ChangeUnderstandingAgent
 from app.agents.context import AnalysisContext
 from app.agents.dependency_impact_agent import DependencyImpactAgent
+from app.agents.execution_analytics_agent import ExecutionAnalyticsAgent
 from app.agents.execution_results_agent import ExecutionResultsAgent
 from app.agents.orchestrator import AgentOrchestrator
 from app.agents.registry import AgentRegistry, default_agent_registry
@@ -122,6 +123,7 @@ def register_builtin_agents(registry: AgentRegistry = default_agent_registry) ->
         ExecutionResultsAgent,
         TestDiscoveryAgent,
         TestPrioritizationAgent,
+        ExecutionAnalyticsAgent,
     ):
         try:
             registry.get(agent_cls.agent_name)
@@ -566,6 +568,24 @@ async def execute_agents_for_analysis(
                         report_type="regression_plan",
                         analysis_mode=str(
                             res.structured_output.get("prioritization_mode") or "deterministic_fallback"
+                        )[:32],
+                        human_review_required=bool(
+                            res.structured_output.get("human_review_required", True)
+                        ),
+                        summary=str(res.structured_output.get("executive_summary") or res.summary),
+                        risk_score=0.0,
+                        report_json=res.structured_output,
+                    )
+                )
+            elif res.agent_name == "execution_analytics" and res.status == AgentStatus.SUCCESS:
+                db.add(
+                    AnalysisReport(
+                        analysis_id=analysis_id,
+                        execution_id=None,
+                        agent_execution_id=exec_row.id,
+                        report_type="execution_analytics",
+                        analysis_mode=str(
+                            res.structured_output.get("analytics_mode") or "deterministic_fallback"
                         )[:32],
                         human_review_required=bool(
                             res.structured_output.get("human_review_required", True)

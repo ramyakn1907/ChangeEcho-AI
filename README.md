@@ -643,7 +643,23 @@ Build the isolated sandbox runner image:
 ```bash
 docker compose --profile sandbox build sandbox
 ```
-=======
-# ChangeEcho-AI
-AI-powered code change impact analysis, risk assessment, dependency mapping, and intelligent test generation.
->>>>>>> 6e45880626f9f7d2dc5f18bc729ada7e9f82af19
+
+## Execution Analytics & Historical Regression Intelligence (`execution_analytics`)
+
+Analyzes persisted historical `TestExecution`, `TestResult`, `ExecutionOrchestration`, `ChangedFile`, and `ImpactFinding` records to compute reliability, flakiness, duration trends, and regression patterns without fabricating data or automatically modifying tests.
+
+- **Historical Metrics & Pass/Failure Rates:** Excludes cancelled, skipped, and incomplete executions from pass/failure-rate denominators; returns `null` when denominators are zero or durations are missing.
+- **Reliability Scoring (0–100):** Combines historical pass rate (`75%`), outcome consistency (`25%`), failure recency penalty (`-10`), and retry penalty (`-2.5` per retry, max `-10`). Sample-size-aware confidence classifies tests with `< min_reliability_observations` as `INSUFFICIENT_DATA`.
+- **Flaky-Test Detection:** Requires `>= min_flaky_observations` (default `5`) completed observations; distinguishes `POTENTIAL_FLAKY` (intermittent pass/fail transitions), `NO_FLAKINESS_DETECTED` (consistent pass or consistent deterministic failure), and `NOT_ENOUGH_EVIDENCE`.
+- **Regression Pattern Detection & Comparison:** Correlates recurring/new failures with changed/impacted files (`UNKNOWN` when unavailable) and compares two runs/orchestrations/periods with explicit sample sizes and population difference notes.
+- **API Endpoints:**
+  - `POST /api/v1/analyses/{analysis_id}/execution-analytics`
+  - `GET /api/v1/analyses/{analysis_id}/execution-analytics`
+  - `GET /api/v1/execution-analytics/{report_id}`
+  - `GET /api/v1/repositories/{repository_id}/execution-analytics`
+  - `GET /api/v1/repositories/{repository_id}/flaky-tests`
+  - `GET /api/v1/repositories/{repository_id}/regression-patterns`
+  - `GET /api/v1/repositories/{repository_id}/test-reliability`
+  - `GET /api/v1/repositories/{repository_id}/execution-trends`
+  - `POST /api/v1/repositories/{repository_id}/execution-analytics/compare`
+- **Statistical Limitations:** Historical correlations and flakiness indicators require human review and do not prove causation.

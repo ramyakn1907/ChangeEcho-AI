@@ -5,6 +5,7 @@ from fastapi import APIRouter
 from app.api.v1.agents import router as agents_router
 from app.api.v1.analyses import router as analyses_router
 from app.api.v1.execution_analysis import router as execution_analysis_router
+from app.api.v1.execution_analytics import router as execution_analytics_router
 from app.api.v1.execution_orchestration import router as execution_orchestration_router
 from app.api.v1.graph import router as graph_router
 from app.api.v1.health import router as health_router
@@ -32,3 +33,4 @@ api_router.include_router(execution_analysis_router, tags=["execution-analysis"]
 api_router.include_router(test_discovery_router, tags=["test-discovery"])
 api_router.include_router(test_prioritization_router, tags=["test-prioritization"])
 api_router.include_router(execution_orchestration_router, tags=["execution-orchestration"])
+api_router.include_router(execution_analytics_router, tags=["execution-analytics"])
