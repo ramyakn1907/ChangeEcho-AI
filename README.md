@@ -337,6 +337,32 @@ Discovers existing tests inside ingested repositories without executing reposito
   - `GET /api/v1/analyses/{analysis_id}/test-discovery-summary`
 - **Known Limitations:** Static discovery cannot verify runtime test pass/fail or branch coverage; no discovered test in the analyzed snapshot does not prove tests do not exist externally.
 
+## Test Prioritization & Intelligent Regression Selection Agent (`test_prioritization`)
+
+Prioritizes discovered, generated, and manual tests using evidence-backed impact, risk, dependency paths, and execution history, and produces an explainable regression selection plan without executing tests.
+
+- **Deterministic Scoring Model (0–100, no double counting):**
+  - Directly tests a changed file: `+25`
+  - Directly tests a changed symbol: `+20`
+  - Covers an impacted component: up to `+20` (`HIGH`/`CRITICAL`: `+20`, `MEDIUM`: `+10`, `LOW`: `+5`)
+  - Covers a risk-assessed component: up to `+15` (`HIGH`/`CRITICAL`: `+15`, `MEDIUM`: `+8`, `LOW`: `+4`)
+  - Dependency graph path / distance relation: `+10`
+  - Previously failed relevant test: `+10`; recently passed relevant test: `+5`
+  - Weak/indirect source mapping penalty: `-10` (floored at `1.0`)
+  - Unmapped tests receive `0.0` (`NOT_SELECTED`) and are never falsely assigned change relevance.
+- **Priority Categories:** `CRITICAL` (`80–100`), `HIGH` (`60–79`), `MEDIUM` (`40–59`), `LOW` (`1–39`), `NOT_SELECTED` (`0` / no defensible relation).
+- **Regression Selection Modes:** `TARGETED`, `IMPACT_BASED`, `RISK_BASED`, `FULL_REGRESSION`, `CUSTOM`.
+- **Execution Budget & Constraints:** `max_tests`, `max_estimated_duration_seconds`, `min_priority_category`, `include_frameworks`, `exclude_frameworks`, `include_paths`, `exclude_paths`, `include_previously_failing`, `include_generated`, and `include_manual` (manual tests excluded unless explicitly requested). Excluded tests are returned with explicit reasons.
+- **Explainability & Evidence Traceability:** Every prioritized test includes `selection_reasons`, `evidence_references`, `dependency_paths`, `evidence_strength`, and `estimated_duration_seconds` (`null` when no historical duration exists).
+- **API Endpoints:**
+  - `POST /api/v1/analyses/{analysis_id}/prioritize-tests`
+  - `GET /api/v1/analyses/{analysis_id}/prioritized-tests` (filters: `category`, `framework`, `limit`, `offset`)
+  - `GET /api/v1/analyses/{analysis_id}/regression-plans` (`limit`, `offset`)
+  - `GET /api/v1/regression-plans/{plan_id}`
+  - `GET /api/v1/regression-plans/{plan_id}/selected-tests` (`limit`, `offset`)
+  - `GET /api/v1/regression-plans/{plan_id}/excluded-tests` (`limit`, `offset`)
+- **Known Limitations:** Prioritization does not execute tests; estimated execution duration is `null` when historical `TestResult.duration` records are absent.
+
 ### Dependency & Impact Reasoning Agent
 
 The `dependency_impact` agent (`v1.0.0`) traces direct and transitive downstream dependents over the persisted NetworkX dependency graph, computes deduplicated blast-radius metrics, and prioritizes exposed components:
@@ -491,6 +517,32 @@ Discovers existing tests inside ingested repositories without executing reposito
   - `GET /api/v1/analyses/{analysis_id}/coverage-gaps` (filters: `category`, `priority`, `limit`, `offset`)
   - `GET /api/v1/analyses/{analysis_id}/test-discovery-summary`
 - **Known Limitations:** Static discovery cannot verify runtime test pass/fail or branch coverage; no discovered test in the analyzed snapshot does not prove tests do not exist externally.
+
+## Test Prioritization & Intelligent Regression Selection Agent (`test_prioritization`)
+
+Prioritizes discovered, generated, and manual tests using evidence-backed impact, risk, dependency paths, and execution history, and produces an explainable regression selection plan without executing tests.
+
+- **Deterministic Scoring Model (0–100, no double counting):**
+  - Directly tests a changed file: `+25`
+  - Directly tests a changed symbol: `+20`
+  - Covers an impacted component: up to `+20` (`HIGH`/`CRITICAL`: `+20`, `MEDIUM`: `+10`, `LOW`: `+5`)
+  - Covers a risk-assessed component: up to `+15` (`HIGH`/`CRITICAL`: `+15`, `MEDIUM`: `+8`, `LOW`: `+4`)
+  - Dependency graph path / distance relation: `+10`
+  - Previously failed relevant test: `+10`; recently passed relevant test: `+5`
+  - Weak/indirect source mapping penalty: `-10` (floored at `1.0`)
+  - Unmapped tests receive `0.0` (`NOT_SELECTED`) and are never falsely assigned change relevance.
+- **Priority Categories:** `CRITICAL` (`80–100`), `HIGH` (`60–79`), `MEDIUM` (`40–59`), `LOW` (`1–39`), `NOT_SELECTED` (`0` / no defensible relation).
+- **Regression Selection Modes:** `TARGETED`, `IMPACT_BASED`, `RISK_BASED`, `FULL_REGRESSION`, `CUSTOM`.
+- **Execution Budget & Constraints:** `max_tests`, `max_estimated_duration_seconds`, `min_priority_category`, `include_frameworks`, `exclude_frameworks`, `include_paths`, `exclude_paths`, `include_previously_failing`, `include_generated`, and `include_manual` (manual tests excluded unless explicitly requested). Excluded tests are returned with explicit reasons.
+- **Explainability & Evidence Traceability:** Every prioritized test includes `selection_reasons`, `evidence_references`, `dependency_paths`, `evidence_strength`, and `estimated_duration_seconds` (`null` when no historical duration exists).
+- **API Endpoints:**
+  - `POST /api/v1/analyses/{analysis_id}/prioritize-tests`
+  - `GET /api/v1/analyses/{analysis_id}/prioritized-tests` (filters: `category`, `framework`, `limit`, `offset`)
+  - `GET /api/v1/analyses/{analysis_id}/regression-plans` (`limit`, `offset`)
+  - `GET /api/v1/regression-plans/{plan_id}`
+  - `GET /api/v1/regression-plans/{plan_id}/selected-tests` (`limit`, `offset`)
+  - `GET /api/v1/regression-plans/{plan_id}/excluded-tests` (`limit`, `offset`)
+- **Known Limitations:** Prioritization does not execute tests; estimated execution duration is `null` when historical `TestResult.duration` records are absent.
 
 ## Local Installation & Startup
 

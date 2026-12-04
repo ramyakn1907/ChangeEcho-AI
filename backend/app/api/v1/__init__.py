@@ -14,6 +14,7 @@ from app.api.v1.repositories import router as repositories_router
 from app.api.v1.risk import router as risk_router
 from app.api.v1.test_discovery import router as test_discovery_router
 from app.api.v1.test_execution import router as test_execution_router
+from app.api.v1.test_prioritization import router as test_prioritization_router
 
 api_router = APIRouter()
 api_router.include_router(health_router, tags=["health"])
@@ -28,3 +29,4 @@ api_router.include_router(agents_router, tags=["agents"])
 api_router.include_router(test_execution_router, tags=["test-execution"])
 api_router.include_router(execution_analysis_router, tags=["execution-analysis"])
 api_router.include_router(test_discovery_router, tags=["test-discovery"])
+api_router.include_router(test_prioritization_router, tags=["test-prioritization"])

@@ -20,6 +20,7 @@ from app.agents.risk_assessment_agent import RiskAssessmentAgent
 from app.agents.test_case_generation_agent import TestCaseGenerationAgent
 from app.agents.test_code_generation_agent import TestCodeGenerationAgent
 from app.agents.test_discovery_agent import TestDiscoveryAgent
+from app.agents.test_prioritization_agent import TestPrioritizationAgent
 from app.agents.test_strategy_agent import TestStrategyAgent
 from app.agents.schemas import (
     AgentExecutionConfig,
@@ -120,6 +121,7 @@ def register_builtin_agents(registry: AgentRegistry = default_agent_registry) ->
         TestCodeGenerationAgent,
         ExecutionResultsAgent,
         TestDiscoveryAgent,
+        TestPrioritizationAgent,
     ):
         try:
             registry.get(agent_cls.agent_name)
@@ -280,6 +282,41 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
     ra_out = _latest_agent_output("risk_assessment")
     ts_out = _latest_agent_output("test_strategy")
     tcg_out = _latest_agent_output("test_case_generation")
+    td_out = _latest_agent_output("test_discovery")
+    if td_out is None:
+        td_row = db.execute(
+            select(AnalysisReport)
+            .where(
+                AnalysisReport.analysis_id == analysis.id,
+                AnalysisReport.report_type == "test_discovery",
+            )
+            .order_by(AnalysisReport.id.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        if td_row is not None and td_row.report_json:
+            td_out = dict(td_row.report_json)
+
+    manual_rows = list(
+        db.execute(
+            select(TestSuggestion).where(
+                TestSuggestion.analysis_id == analysis.id,
+                (TestSuggestion.source_agent == "manual") | (TestSuggestion.source_agent.is_(None)),
+            )
+        )
+        .scalars()
+        .all()
+    )
+    manual_suggestions = [
+        {
+            "id": m.id,
+            "test_name": m.test_name,
+            "test_type": m.test_type,
+            "priority": m.priority,
+            "related_files": (m.metadata_json or {}).get("related_files", []),
+            "related_symbols": (m.metadata_json or {}).get("related_symbols", []),
+        }
+        for m in manual_rows
+    ]
 
     exec_rows = list(
         db.execute(select(TestExecution).where(TestExecution.analysis_id == analysis.id))
@@ -371,6 +408,8 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
             "latest_risk_assessment_output": ra_out,
             "latest_test_strategy_output": ts_out,
             "latest_test_case_generation_output": tcg_out,
+            "latest_test_discovery_output": td_out,
+            "manual_test_suggestions": manual_suggestions,
             "test_executions": serialized_execs,
             "test_results_by_execution": results_by_exec,
             "generated_test_codes": serialized_gen_codes,
@@ -509,6 +548,24 @@ async def execute_agents_for_analysis(
                         report_type="test_discovery",
                         analysis_mode=str(
                             res.structured_output.get("discovery_mode") or "deterministic_fallback"
+                        )[:32],
+                        human_review_required=bool(
+                            res.structured_output.get("human_review_required", True)
+                        ),
+                        summary=str(res.structured_output.get("executive_summary") or res.summary),
+                        risk_score=0.0,
+                        report_json=res.structured_output,
+                    )
+                )
+            elif res.agent_name == "test_prioritization" and res.status == AgentStatus.SUCCESS:
+                db.add(
+                    AnalysisReport(
+                        analysis_id=analysis_id,
+                        execution_id=None,
+                        agent_execution_id=exec_row.id,
+                        report_type="regression_plan",
+                        analysis_mode=str(
+                            res.structured_output.get("prioritization_mode") or "deterministic_fallback"
                         )[:32],
                         human_review_required=bool(
                             res.structured_output.get("human_review_required", True)
