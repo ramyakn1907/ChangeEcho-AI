@@ -21,6 +21,10 @@ from app.schemas.change_understanding import (
     ChangeUnderstandingOutput,
     ChangeUnderstandingRetrievalResponse,
 )
+from app.schemas.dependency_impact import (
+    DependencyImpactOutput,
+    DependencyImpactRetrievalResponse,
+)
 from app.services.agent_execution_service import (
     AnalysisNotFoundForAgentError,
     ConcurrentAgentExecutionError,
@@ -197,5 +201,71 @@ def get_change_understanding_endpoint(
         confidence_score=latest.confidence_score,
         total_file_explanations=total_files,
         total_symbol_explanations=total_symbols,
+        output=paged_output,
+    )
+
+
+@router.get(
+    "/analyses/{analysis_id}/dependency-impact",
+    response_model=DependencyImpactRetrievalResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get latest Dependency & Impact Reasoning Agent result",
+    responses={
+        404: {"description": "Analysis not found or no successful Dependency Impact result exists."},
+    },
+)
+def get_dependency_impact_endpoint(
+    analysis_id: int,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> DependencyImpactRetrievalResponse:
+    """Return the latest successful Dependency & Impact Reasoning Agent output with pagination."""
+    if db.get(Analysis, analysis_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Analysis with id {analysis_id} was not found.",
+        )
+
+    latest = db.execute(
+        select(AgentExecution)
+        .where(
+            AgentExecution.analysis_id == analysis_id,
+            AgentExecution.agent_name == "dependency_impact",
+            AgentExecution.execution_status == AgentStatus.SUCCESS.value,
+        )
+        .order_by(AgentExecution.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+    if latest is None or not latest.structured_output:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No successful dependency_impact result found for analysis {analysis_id}.",
+        )
+
+    full_output = DependencyImpactOutput.model_validate(latest.structured_output)
+    total_direct = len(full_output.direct_dependents)
+    total_transitive = len(full_output.transitive_dependents)
+    total_paths = len(full_output.dependency_paths)
+
+    paged_output = full_output.model_copy(
+        update={
+            "direct_dependents": full_output.direct_dependents[offset : offset + limit],
+            "transitive_dependents": full_output.transitive_dependents[offset : offset + limit],
+            "dependency_paths": full_output.dependency_paths[offset : offset + limit],
+        }
+    )
+
+    return DependencyImpactRetrievalResponse(
+        analysis_id=analysis_id,
+        agent_name=latest.agent_name,
+        agent_version=latest.agent_version,
+        execution_status=latest.execution_status,
+        model_used=latest.model_used,
+        confidence_score=latest.confidence_score,
+        total_direct_dependents=total_direct,
+        total_transitive_dependents=total_transitive,
+        total_dependency_paths=total_paths,
         output=paged_output,
     )

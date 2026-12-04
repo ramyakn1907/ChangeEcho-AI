@@ -205,6 +205,29 @@ curl -X POST http://localhost:8000/api/v1/analyses/1/agents/execute \
   }'
 ```
 
+### Dependency & Impact Reasoning Agent
+
+The `dependency_impact` agent (`v1.0.0`) traces direct and transitive downstream dependents over the persisted NetworkX dependency graph, computes deduplicated blast-radius metrics, and prioritizes exposed components:
+- **Supported task types:** `dependency_analysis`, `impact_reasoning`, `blast_radius_analysis`.
+- **Direct vs. transitive reasoning:** 1-hop incoming dependency edges (`CALLS`, `INHERITS`, `IMPORTS`, `REFERENCES`) are classified as `direct`; multi-hop reachable nodes (cycle-safe BFS up to `traversal_depth`) are `transitive`; unresolved edges are tracked separately.
+- **Blast-radius calculation:** Counts unique impacted `node_id`s, files, symbols, and relationship types without double-counting nodes reachable via multiple paths.
+- **Prioritization:** Preserves existing `ImpactFinding.impact_score` values and ranks components deterministically using impact score, path length, distinct paths count, evidence confidence, and resolution status.
+- **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/dependency-impact` (supports `limit` and `offset` pagination).
+
+```bash
+curl -X POST http://localhost:8000/api/v1/analyses/1/agents/execute \
+  -H "Content-Type: application/json" \
+  -d '{
+    "requests": [{
+      "agent_name": "dependency_impact",
+      "task_input": {
+        "task_type": "blast_radius_analysis",
+        "parameters": {"traversal_depth": 3, "include_direct": true, "include_transitive": true}
+      }
+    }]
+  }'
+```
+
 ## Local Installation & Startup
 
 ### 1. Backend (FastAPI)

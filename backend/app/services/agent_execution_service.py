@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.agents.base import BaseAgent
 from app.agents.change_understanding_agent import ChangeUnderstandingAgent
 from app.agents.context import AnalysisContext
+from app.agents.dependency_impact_agent import DependencyImpactAgent
 from app.agents.orchestrator import AgentOrchestrator
 from app.agents.registry import AgentRegistry, default_agent_registry
 from app.agents.schemas import (
@@ -33,7 +34,11 @@ from app.db.models import (
     ImpactFinding,
     Repository,
 )
-from app.services.graph_service import calculate_graph_statistics, detect_circular_dependencies
+from app.services.graph_service import (
+    calculate_graph_statistics,
+    detect_circular_dependencies,
+    serialize_graph,
+)
 from app.api.v1.graph import _load_nx_graph_from_db
 
 _AGENT_RUN_LOCK = threading.Lock()
@@ -94,7 +99,7 @@ class ContextDiagnosticAgent(BaseAgent):
 
 def register_builtin_agents(registry: AgentRegistry = default_agent_registry) -> None:
     """Register built-in foundation and specialized agents idempotently."""
-    for agent_cls in (ContextDiagnosticAgent, ChangeUnderstandingAgent):
+    for agent_cls in (ContextDiagnosticAgent, ChangeUnderstandingAgent, DependencyImpactAgent):
         try:
             registry.get(agent_cls.agent_name)
         except Exception:
@@ -162,6 +167,8 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
             )
 
     graph_summary: dict[str, Any] = {}
+    graph_nodes_serialized: list[dict[str, Any]] = []
+    graph_edges_serialized: list[dict[str, Any]] = []
     has_graph = (
         db.execute(select(GraphNode.id).where(GraphNode.analysis_id == analysis.id).limit(1))
         .scalar_one_or_none()
@@ -169,8 +176,10 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
     )
     if has_graph:
         graph, _ = _load_nx_graph_from_db(db, analysis)
-        cycles = detect_circular_dependencies(graph)
-        graph_summary = calculate_graph_statistics(graph, cycles)
+        serialized = serialize_graph(graph)
+        graph_summary = serialized["statistics"]
+        graph_nodes_serialized = serialized["nodes"]
+        graph_edges_serialized = serialized["edges"]
 
     findings_rows = list(
         db.execute(select(ImpactFinding).where(ImpactFinding.analysis_id == analysis.id))
@@ -183,6 +192,8 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
         impact_findings.append(
             {
                 "id": f.id,
+                "origin_node_id": f.origin_node_id,
+                "affected_node_id": f.affected_node_id,
                 "affected_component": f.affected_component,
                 "affected_file_path": f.affected_file_path,
                 "impact_score": f.impact_score,
@@ -190,6 +201,8 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
                 "impact_type": f.impact_type,
                 "dependency_distance": f.dependency_distance,
                 "evidence_reference": f.evidence_reference,
+                "evidence_confidence_score": f.evidence_confidence_score,
+                "impact_path": f.impact_path_json,
                 "explanation": f.explanation,
             }
         )
@@ -223,6 +236,22 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
         for ev in evidence_rows
     ]
 
+    latest_cu = db.execute(
+        select(AgentExecution)
+        .where(
+            AgentExecution.analysis_id == analysis.id,
+            AgentExecution.agent_name == "change_understanding",
+            AgentExecution.execution_status == AgentStatus.SUCCESS.value,
+        )
+        .order_by(AgentExecution.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    cu_summary = (
+        (latest_cu.structured_output or {}).get("executive_summary")
+        if latest_cu is not None
+        else None
+    )
+
     return AnalysisContext(
         analysis_id=analysis.id,
         repository_id=analysis.repository_id,
@@ -237,6 +266,9 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
             "base_commit": analysis.base_commit,
             "target_commit": analysis.target_commit,
             "analysis_status": analysis.status.value,
+            "graph_nodes": graph_nodes_serialized,
+            "graph_edges": graph_edges_serialized,
+            "latest_change_understanding_summary": cu_summary,
         },
     )
 
