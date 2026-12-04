@@ -15,7 +15,7 @@ from app.agents.schemas import (
     ExecuteAgentsRequest,
     OrchestratedExecutionSummary,
 )
-from app.db.models import AgentExecution, Analysis
+from app.db.models import AgentExecution, Analysis, ImpactLevel
 from app.db.session import get_db
 from app.schemas.change_understanding import (
     ChangeUnderstandingOutput,
@@ -24,6 +24,12 @@ from app.schemas.change_understanding import (
 from app.schemas.dependency_impact import (
     DependencyImpactOutput,
     DependencyImpactRetrievalResponse,
+)
+from app.schemas.risk_assessment import (
+    RiskAssessmentOutput,
+    RiskAssessmentRetrievalResponse,
+    RiskCategory,
+    RiskConfidence,
 )
 from app.services.agent_execution_service import (
     AnalysisNotFoundForAgentError,
@@ -267,5 +273,80 @@ def get_dependency_impact_endpoint(
         total_direct_dependents=total_direct,
         total_transitive_dependents=total_transitive,
         total_dependency_paths=total_paths,
+        output=paged_output,
+    )
+
+
+@router.get(
+    "/analyses/{analysis_id}/risk-assessment",
+    response_model=RiskAssessmentRetrievalResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get latest Risk Assessment Agent result",
+    responses={
+        404: {"description": "Analysis not found or no successful Risk Assessment result exists."},
+    },
+)
+def get_risk_assessment_endpoint(
+    analysis_id: int,
+    severity: ImpactLevel | None = Query(default=None, description="Filter by risk severity."),
+    risk_category: RiskCategory | None = Query(default=None, description="Filter by risk category."),
+    confidence: RiskConfidence | None = Query(default=None, description="Filter by confidence tier."),
+    human_review_required: bool | None = Query(
+        default=None, description="Filter by whether human review is required."
+    ),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> RiskAssessmentRetrievalResponse:
+    """Return the latest successful Risk Assessment Agent output with filtering and pagination."""
+    if db.get(Analysis, analysis_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Analysis with id {analysis_id} was not found.",
+        )
+
+    latest = db.execute(
+        select(AgentExecution)
+        .where(
+            AgentExecution.analysis_id == analysis_id,
+            AgentExecution.agent_name == "risk_assessment",
+            AgentExecution.execution_status == AgentStatus.SUCCESS.value,
+        )
+        .order_by(AgentExecution.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+    if latest is None or not latest.structured_output:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No successful risk_assessment result found for analysis {analysis_id}.",
+        )
+
+    full_output = RiskAssessmentOutput.model_validate(latest.structured_output)
+    total_items = len(full_output.risk_items)
+
+    filtered = full_output.risk_items
+    if severity is not None:
+        filtered = [item for item in filtered if item.severity == severity]
+    if risk_category is not None:
+        filtered = [item for item in filtered if item.risk_category == risk_category]
+    if confidence is not None:
+        filtered = [item for item in filtered if item.confidence == confidence]
+    if human_review_required is not None:
+        filtered = [item for item in filtered if item.human_review_required == human_review_required]
+
+    paged_output = full_output.model_copy(
+        update={"risk_items": filtered[offset : offset + limit]}
+    )
+
+    return RiskAssessmentRetrievalResponse(
+        analysis_id=analysis_id,
+        agent_name=latest.agent_name,
+        agent_version=latest.agent_version,
+        execution_status=latest.execution_status,
+        model_used=latest.model_used,
+        confidence_score=latest.confidence_score,
+        total_risk_items=total_items,
+        filtered_risk_items=len(filtered),
         output=paged_output,
     )

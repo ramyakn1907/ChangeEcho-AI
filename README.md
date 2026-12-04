@@ -205,6 +205,14 @@ curl -X POST http://localhost:8000/api/v1/analyses/1/agents/execute \
   }'
 ```
 
+### Risk Assessment Agent
+
+The `risk_assessment` agent (`v1.0.0`) interprets existing deterministic risk scores, impact findings, evidence quality, Change Understanding output, and Dependency Impact output without overwriting persisted `ImpactFinding.risk_score` or `risk_level` fields:
+- **Supported task types:** `risk_assessment`, `release_risk_analysis`, `risk_mitigation`.
+- **Risk categories:** `REGRESSION`, `DEPENDENCY`, `DATA_INTEGRITY`, `SECURITY`, `PERFORMANCE`, `INTEGRATION`, `TEST_COVERAGE`, `EVIDENCE_QUALITY`, `RELEASE_READINESS`.
+- **Evidence traceability & LLM validation:** Every risk item references persisted finding/evidence/risk IDs; LLM responses referencing unknown files or finding IDs are rejected in favor of `deterministic_fallback`.
+- **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/risk-assessment` (supports `severity`, `risk_category`, `confidence`, `human_review_required`, `limit`, and `offset`).
+
 ### Dependency & Impact Reasoning Agent
 
 The `dependency_impact` agent (`v1.0.0`) traces direct and transitive downstream dependents over the persisted NetworkX dependency graph, computes deduplicated blast-radius metrics, and prioritizes exposed components:
@@ -227,6 +235,14 @@ curl -X POST http://localhost:8000/api/v1/analyses/1/agents/execute \
     }]
   }'
 ```
+
+### Risk Assessment Agent
+
+The `risk_assessment` agent (`v1.0.0`) interprets existing deterministic risk scores, impact findings, evidence quality, Change Understanding output, and Dependency Impact output without overwriting persisted `ImpactFinding.risk_score` or `risk_level` fields:
+- **Supported task types:** `risk_assessment`, `release_risk_analysis`, `risk_mitigation`.
+- **Risk categories:** `REGRESSION`, `DEPENDENCY`, `DATA_INTEGRITY`, `SECURITY`, `PERFORMANCE`, `INTEGRATION`, `TEST_COVERAGE`, `EVIDENCE_QUALITY`, `RELEASE_READINESS`.
+- **Evidence traceability & LLM validation:** Every risk item references persisted finding/evidence/risk IDs; LLM responses referencing unknown files or finding IDs are rejected in favor of `deterministic_fallback`.
+- **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/risk-assessment` (supports `severity`, `risk_category`, `confidence`, `human_review_required`, `limit`, and `offset`).
 
 ## Local Installation & Startup
 

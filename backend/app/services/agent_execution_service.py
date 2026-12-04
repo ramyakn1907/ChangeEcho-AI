@@ -15,6 +15,7 @@ from app.agents.context import AnalysisContext
 from app.agents.dependency_impact_agent import DependencyImpactAgent
 from app.agents.orchestrator import AgentOrchestrator
 from app.agents.registry import AgentRegistry, default_agent_registry
+from app.agents.risk_assessment_agent import RiskAssessmentAgent
 from app.agents.schemas import (
     AgentExecutionConfig,
     AgentExecutionRequest,
@@ -99,7 +100,12 @@ class ContextDiagnosticAgent(BaseAgent):
 
 def register_builtin_agents(registry: AgentRegistry = default_agent_registry) -> None:
     """Register built-in foundation and specialized agents idempotently."""
-    for agent_cls in (ContextDiagnosticAgent, ChangeUnderstandingAgent, DependencyImpactAgent):
+    for agent_cls in (
+        ContextDiagnosticAgent,
+        ChangeUnderstandingAgent,
+        DependencyImpactAgent,
+        RiskAssessmentAgent,
+    ):
         try:
             registry.get(agent_cls.agent_name)
         except Exception:
@@ -207,14 +213,19 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
             }
         )
         if f.risk_score is not None:
+            ra_json = f.risk_assessment_json or {}
             risk_findings.append(
                 {
                     "finding_id": f.id,
                     "affected_component": f.affected_component,
+                    "affected_file_path": f.affected_file_path,
                     "risk_score": f.risk_score,
                     "risk_level": f.risk_level,
                     "evidence_confidence_score": f.evidence_confidence_score,
                     "evidence_strength": f.evidence_strength,
+                    "risk_factors": ra_json.get("risk_factors", []),
+                    "recommendations": ra_json.get("recommendations", []),
+                    "low_confidence_warning": ra_json.get("low_confidence_warning"),
                 }
             )
 
@@ -252,6 +263,22 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
         else None
     )
 
+    latest_di = db.execute(
+        select(AgentExecution)
+        .where(
+            AgentExecution.analysis_id == analysis.id,
+            AgentExecution.agent_name == "dependency_impact",
+            AgentExecution.execution_status == AgentStatus.SUCCESS.value,
+        )
+        .order_by(AgentExecution.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    di_summary = (
+        (latest_di.structured_output or {}).get("executive_summary")
+        if latest_di is not None
+        else None
+    )
+
     return AnalysisContext(
         analysis_id=analysis.id,
         repository_id=analysis.repository_id,
@@ -269,6 +296,7 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
             "graph_nodes": graph_nodes_serialized,
             "graph_edges": graph_edges_serialized,
             "latest_change_understanding_summary": cu_summary,
+            "latest_dependency_impact_summary": di_summary,
         },
     )
 
