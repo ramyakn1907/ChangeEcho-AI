@@ -265,8 +265,36 @@ ChangeEcho AI provides a controlled Test Execution Engine foundation that valida
   - `POST /api/v1/test-executions/{execution_id}/cancel` — cancel an eligible `pending` or `queued` execution.
   - `GET /api/v1/test-executions/{execution_id}/results` — retrieve persisted `TestResult` items and lifecycle logs.
 - **Current Limitations & Future Docker Sandbox Integration:**
-  - **No code execution occurs in this stage:** `execution_enabled` is always `false` and `sandbox_mode` is `preparation_only`. The engine never invokes `exec`, `eval`, `compile`, `subprocess`, shell commands, or dynamic imports on generated test code.
-  - Actual isolated test execution will be implemented in a future Docker-based sandbox runner milestone.
+  - By default, `SANDBOX_ENABLED=false` so execution requests remain in `preparation_only` mode (`queued`) without running code.
+  - When `SANDBOX_ENABLED=true`, approved and queued requests can be executed inside isolated Docker containers via `POST /api/v1/test-executions/{execution_id}/run`.
+
+## Docker Sandbox Execution Engine
+
+ChangeEcho AI integrates a restricted Docker-based execution runner (`app/sandbox/`) for explicitly approved, AST-validated Python `pytest` artifacts. **Generated test code is never executed on the FastAPI host machine.**
+
+- **Architecture:**
+  - `app/sandbox/config.py` — Loads bounded sandbox configuration strictly from `Settings` (never from API request payloads).
+  - `app/sandbox/workspace_manager.py` — Creates isolated temporary workspaces containing only approved artifacts for the target `analysis_id`, enforcing safe filenames, symlink rejection, and file/workspace size caps.
+  - `app/sandbox/docker_runner.py` — Runs the fixed command `python -m pytest -q --tb=short /workspace/tests` inside a restricted container, capturing bounded stdout/stderr and enforcing timeouts and container cleanup.
+  - `app/sandbox/execution_engine.py` — Coordinates pre-execution AST revalidation, `QUEUED -> PREPARING -> RUNNING -> COMPLETED | FAILED | TIMED_OUT | CANCELLED` transitions, conservative pytest result parsing, and cleanup.
+  - `app/sandbox/health.py` — Readiness check (`GET /api/v1/health/sandbox`) verifying configuration, Docker daemon connectivity, and local image availability without auto-pulling images.
+- **Container Security Restrictions:**
+  - `network_mode="none"` (no outbound or host networking)
+  - `read_only=True` root filesystem with bounded `tmpfs` for `/tmp` and `/workspace`
+  - `cap_drop=["ALL"]`, `security_opt=["no-new-privileges:true"]`, `privileged=False`
+  - Non-root container user (`SANDBOX_USER=65534:65534`)
+  - `mem_limit`, `nano_cpus`, and `pids_limit` enforcement
+  - No host bind mounts, no Docker socket mount, and no host environment variables or secrets passed to the container
+- **Configuration Variables (`.env.example`):**
+  - `SANDBOX_ENABLED` (default `false`), `SANDBOX_IMAGE` (`changeecho-sandbox:latest`), `SANDBOX_TIMEOUT_SECONDS` (`60`), `SANDBOX_MAX_TIMEOUT_SECONDS` (`300`), `SANDBOX_MEMORY_LIMIT` (`512m`), `SANDBOX_CPU_LIMIT` (`1.0`), `SANDBOX_PID_LIMIT` (`64`), `SANDBOX_MAX_ARTIFACT_BYTES` (`65536`), `SANDBOX_MAX_WORKSPACE_BYTES` (`524288`), `SANDBOX_MAX_OUTPUT_BYTES` (`65536`), `SANDBOX_USER` (`65534:65534`), `SANDBOX_TMPFS_SIZE` (`64m`), `SANDBOX_CLEANUP_CONTAINERS` (`true`), `DOCKER_BASE_URL` (optional).
+- **Preparing the Local Sandbox Image & Running:**
+  1. Build or tag a minimal Python + pytest image locally as `changeecho-sandbox:latest` (e.g., `python:3.12-slim` with `pytest` installed and a non-root user).
+  2. Set `SANDBOX_ENABLED=true` in `.env` and verify readiness via `GET /api/v1/health/sandbox`.
+  3. Create & approve an execution via `POST /api/v1/analyses/{analysis_id}/test-executions`, trigger execution via `POST /api/v1/test-executions/{execution_id}/run`, and inspect logs/results via `GET /api/v1/test-executions/{execution_id}/results`.
+- **Security & Operational Limitations:**
+  - Actual isolation depends on the Docker daemon, host kernel, image trustworthiness, and deployment configuration. Docker alone is not an absolute security boundary.
+  - API authentication/authorization is not yet implemented; production deployments should place these endpoints behind authenticated access controls.
+  - Automated unit tests use mocked Docker clients and do not require a running Docker daemon.
 
 ### Dependency & Impact Reasoning Agent
 
@@ -351,8 +379,36 @@ ChangeEcho AI provides a controlled Test Execution Engine foundation that valida
   - `POST /api/v1/test-executions/{execution_id}/cancel` — cancel an eligible `pending` or `queued` execution.
   - `GET /api/v1/test-executions/{execution_id}/results` — retrieve persisted `TestResult` items and lifecycle logs.
 - **Current Limitations & Future Docker Sandbox Integration:**
-  - **No code execution occurs in this stage:** `execution_enabled` is always `false` and `sandbox_mode` is `preparation_only`. The engine never invokes `exec`, `eval`, `compile`, `subprocess`, shell commands, or dynamic imports on generated test code.
-  - Actual isolated test execution will be implemented in a future Docker-based sandbox runner milestone.
+  - By default, `SANDBOX_ENABLED=false` so execution requests remain in `preparation_only` mode (`queued`) without running code.
+  - When `SANDBOX_ENABLED=true`, approved and queued requests can be executed inside isolated Docker containers via `POST /api/v1/test-executions/{execution_id}/run`.
+
+## Docker Sandbox Execution Engine
+
+ChangeEcho AI integrates a restricted Docker-based execution runner (`app/sandbox/`) for explicitly approved, AST-validated Python `pytest` artifacts. **Generated test code is never executed on the FastAPI host machine.**
+
+- **Architecture:**
+  - `app/sandbox/config.py` — Loads bounded sandbox configuration strictly from `Settings` (never from API request payloads).
+  - `app/sandbox/workspace_manager.py` — Creates isolated temporary workspaces containing only approved artifacts for the target `analysis_id`, enforcing safe filenames, symlink rejection, and file/workspace size caps.
+  - `app/sandbox/docker_runner.py` — Runs the fixed command `python -m pytest -q --tb=short /workspace/tests` inside a restricted container, capturing bounded stdout/stderr and enforcing timeouts and container cleanup.
+  - `app/sandbox/execution_engine.py` — Coordinates pre-execution AST revalidation, `QUEUED -> PREPARING -> RUNNING -> COMPLETED | FAILED | TIMED_OUT | CANCELLED` transitions, conservative pytest result parsing, and cleanup.
+  - `app/sandbox/health.py` — Readiness check (`GET /api/v1/health/sandbox`) verifying configuration, Docker daemon connectivity, and local image availability without auto-pulling images.
+- **Container Security Restrictions:**
+  - `network_mode="none"` (no outbound or host networking)
+  - `read_only=True` root filesystem with bounded `tmpfs` for `/tmp` and `/workspace`
+  - `cap_drop=["ALL"]`, `security_opt=["no-new-privileges:true"]`, `privileged=False`
+  - Non-root container user (`SANDBOX_USER=65534:65534`)
+  - `mem_limit`, `nano_cpus`, and `pids_limit` enforcement
+  - No host bind mounts, no Docker socket mount, and no host environment variables or secrets passed to the container
+- **Configuration Variables (`.env.example`):**
+  - `SANDBOX_ENABLED` (default `false`), `SANDBOX_IMAGE` (`changeecho-sandbox:latest`), `SANDBOX_TIMEOUT_SECONDS` (`60`), `SANDBOX_MAX_TIMEOUT_SECONDS` (`300`), `SANDBOX_MEMORY_LIMIT` (`512m`), `SANDBOX_CPU_LIMIT` (`1.0`), `SANDBOX_PID_LIMIT` (`64`), `SANDBOX_MAX_ARTIFACT_BYTES` (`65536`), `SANDBOX_MAX_WORKSPACE_BYTES` (`524288`), `SANDBOX_MAX_OUTPUT_BYTES` (`65536`), `SANDBOX_USER` (`65534:65534`), `SANDBOX_TMPFS_SIZE` (`64m`), `SANDBOX_CLEANUP_CONTAINERS` (`true`), `DOCKER_BASE_URL` (optional).
+- **Preparing the Local Sandbox Image & Running:**
+  1. Build or tag a minimal Python + pytest image locally as `changeecho-sandbox:latest` (e.g., `python:3.12-slim` with `pytest` installed and a non-root user).
+  2. Set `SANDBOX_ENABLED=true` in `.env` and verify readiness via `GET /api/v1/health/sandbox`.
+  3. Create & approve an execution via `POST /api/v1/analyses/{analysis_id}/test-executions`, trigger execution via `POST /api/v1/test-executions/{execution_id}/run`, and inspect logs/results via `GET /api/v1/test-executions/{execution_id}/results`.
+- **Security & Operational Limitations:**
+  - Actual isolation depends on the Docker daemon, host kernel, image trustworthiness, and deployment configuration. Docker alone is not an absolute security boundary.
+  - API authentication/authorization is not yet implemented; production deployments should place these endpoints behind authenticated access controls.
+  - Automated unit tests use mocked Docker clients and do not require a running Docker daemon.
 
 ## Local Installation & Startup
 

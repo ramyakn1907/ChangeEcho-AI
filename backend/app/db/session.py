@@ -161,6 +161,19 @@ def _ensure_sqlite_schema_updates() -> None:
             "error_details": "TEXT",
             "logs_json": "JSON",
             "execution_metadata_json": "JSON",
+            "container_id": "VARCHAR(128)",
+            "exit_code": "INTEGER",
+            "stdout": "TEXT",
+            "stderr": "TEXT",
+            "output_truncated": "BOOLEAN NOT NULL DEFAULT 0",
+            "timed_out": "BOOLEAN NOT NULL DEFAULT 0",
+        },
+    )
+    _ensure_sqlite_table_columns(
+        "test_results",
+        {
+            "sanitized_traceback": "TEXT",
+            "code_identifier": "VARCHAR(64)",
         },
     )
 

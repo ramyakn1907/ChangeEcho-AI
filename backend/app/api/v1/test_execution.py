@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.session import get_db
 from app.schemas.test_execution import (
@@ -21,13 +21,16 @@ from app.services.execution_approval_service import (
     ExecutionValidationError,
 )
 from app.services.test_execution_service import (
+    DuplicateActiveExecutionRunError,
     ExecutionNotFoundError,
     InvalidExecutionTransitionError,
+    SandboxDisabledError,
     cancel_execution,
     create_execution_request,
     get_execution_by_id,
     get_execution_results,
     list_executions_for_analysis,
+    start_execution,
 )
 
 router = APIRouter()
@@ -111,13 +114,46 @@ def get_test_execution_endpoint(
 
 
 @router.post(
+    "/test-executions/{execution_id}/run",
+    response_model=TestExecutionResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Start Docker sandbox execution for an approved, queued request",
+    responses={
+        404: {"description": "Test execution not found."},
+        409: {"description": "Execution is not in queued state or is already running."},
+        503: {"description": "Docker sandbox execution is disabled."},
+    },
+)
+def run_test_execution_endpoint(
+    execution_id: int,
+    background_tasks: BackgroundTasks,
+    db: Session = Depends(get_db),
+) -> TestExecutionResponse:
+    """Trigger isolated Docker sandbox execution in the background for a queued request."""
+    session_factory = sessionmaker(autocommit=False, autoflush=False, bind=db.get_bind())
+    try:
+        return start_execution(
+            db,
+            execution_id,
+            background_tasks=background_tasks,
+            session_factory=session_factory,
+        )
+    except ExecutionNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except (InvalidExecutionTransitionError, DuplicateActiveExecutionRunError) as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except SandboxDisabledError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
+
+
+@router.post(
     "/test-executions/{execution_id}/cancel",
     response_model=TestExecutionResponse,
     status_code=status.HTTP_200_OK,
-    summary="Cancel an eligible pending or queued test execution",
+    summary="Cancel an eligible pending, queued, or running test execution",
     responses={
         404: {"description": "Test execution not found."},
-        409: {"description": "Execution is not in a cancellable pending or queued state."},
+        409: {"description": "Execution is not in a cancellable pending, queued, or running state."},
     },
 )
 def cancel_test_execution_endpoint(

@@ -137,6 +137,8 @@ class TestExecutionResult(BaseModel):
     status: str
     output: Optional[str] = None
     error_message: Optional[str] = None
+    sanitized_traceback: Optional[str] = None
+    code_identifier: Optional[str] = None
     duration: Optional[float] = None
 
 
@@ -160,6 +162,12 @@ class TestExecutionResponse(BaseModel):
     completed_at: Optional[datetime] = None
     summary: TestExecutionSummary = Field(default_factory=TestExecutionSummary)
     error_details: Optional[str] = None
+    container_id: Optional[str] = None
+    exit_code: Optional[int] = None
+    stdout: Optional[str] = None
+    stderr: Optional[str] = None
+    output_truncated: bool = False
+    timed_out: bool = False
     metadata: dict[str, Any] = Field(default_factory=dict)
     execution_enabled: bool = False
 
@@ -186,3 +194,8 @@ class TestExecutionResultsResponse(BaseModel):
     results: list[TestExecutionResult] = Field(default_factory=list)
     logs: list[TestExecutionLog] = Field(default_factory=list)
     error_details: Optional[str] = None
+    exit_code: Optional[int] = None
+    stdout: Optional[str] = None
+    stderr: Optional[str] = None
+    output_truncated: bool = False
+    timed_out: bool = False

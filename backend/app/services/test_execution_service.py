@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import datetime, timezone
 from typing import Any
 
+from fastapi import BackgroundTasks
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from app.db.models import Analysis, TestExecution, TestResult
 from app.schemas.test_code_generation import TestFramework, TestLanguage
@@ -35,6 +37,18 @@ class InvalidExecutionTransitionError(Exception):
     """Raised when an invalid execution lifecycle state transition is requested."""
 
 
+class SandboxDisabledError(Exception):
+    """Raised when sandbox execution is requested while SANDBOX_ENABLED is false."""
+
+
+class DuplicateActiveExecutionRunError(Exception):
+    """Raised when the same execution_id is already actively running."""
+
+
+_ACTIVE_RUN_LOCK = threading.Lock()
+_ACTIVE_RUN_EVENTS: dict[int, threading.Event] = {}
+
+
 ALLOWED_TRANSITIONS: dict[TestExecutionStatus, frozenset[TestExecutionStatus]] = {
     TestExecutionStatus.PENDING: frozenset(
         {
@@ -48,6 +62,7 @@ ALLOWED_TRANSITIONS: dict[TestExecutionStatus, frozenset[TestExecutionStatus]] =
         {
             TestExecutionStatus.PREPARING,
             TestExecutionStatus.CANCELLED,
+            TestExecutionStatus.FAILED,
         }
     ),
     TestExecutionStatus.PREPARING: frozenset(
@@ -146,6 +161,7 @@ def transition_execution_state(
 
 def _to_response(row: TestExecution) -> TestExecutionResponse:
     summary_data = row.execution_summary_json or {}
+    exec_enabled = bool(summary_data.get("execution_enabled", False))
     summary = TestExecutionSummary.model_validate(
         {
             "total_selected": summary_data.get("total_selected", len(row.selected_code_ids_json or [])),
@@ -154,7 +170,7 @@ def _to_response(row: TestExecution) -> TestExecutionResponse:
             "failed": summary_data.get("failed", 0),
             "skipped": summary_data.get("skipped", 0),
             "errors": summary_data.get("errors", 0),
-            "execution_enabled": False,
+            "execution_enabled": exec_enabled,
             "sandbox_mode": summary_data.get("sandbox_mode", "preparation_only"),
             "note": summary_data.get(
                 "note",
@@ -183,8 +199,14 @@ def _to_response(row: TestExecution) -> TestExecutionResponse:
         completed_at=row.completed_at,
         summary=summary,
         error_details=row.error_details,
+        container_id=row.container_id,
+        exit_code=row.exit_code,
+        stdout=row.stdout,
+        stderr=row.stderr,
+        output_truncated=bool(row.output_truncated),
+        timed_out=bool(row.timed_out),
         metadata=dict(row.execution_metadata_json or {}),
-        execution_enabled=False,
+        execution_enabled=exec_enabled,
     )
 
 
@@ -290,17 +312,36 @@ def cancel_execution(
     execution_id: int,
     *,
     reason: str | None = None,
+    runner: Any = None,
+    config: Any = None,
 ) -> TestExecutionResponse:
-    """Cancel an eligible pending or queued execution request."""
+    """Cancel an eligible pending, queued, or running execution request."""
     row = db.get(TestExecution, execution_id)
     if row is None:
         raise ExecutionNotFoundError(f"Test execution with id {execution_id} was not found.")
 
     current = TestExecutionStatus(row.execution_status)
-    if current not in {TestExecutionStatus.PENDING, TestExecutionStatus.QUEUED}:
+    if current not in {
+        TestExecutionStatus.PENDING,
+        TestExecutionStatus.QUEUED,
+        TestExecutionStatus.RUNNING,
+    }:
         raise InvalidExecutionTransitionError(
-            f"Cannot cancel execution in '{current.value}' state; only pending or queued executions can be cancelled."
+            f"Cannot cancel execution in '{current.value}' state; only pending, queued, or running executions can be cancelled."
         )
+
+    if current == TestExecutionStatus.RUNNING:
+        with _ACTIVE_RUN_LOCK:
+            ev = _ACTIVE_RUN_EVENTS.get(execution_id)
+            if ev is not None:
+                ev.set()
+        if row.container_id:
+            from app.sandbox.config import load_sandbox_config
+            from app.sandbox.docker_runner import DockerSandboxRunner
+
+            cfg = config or load_sandbox_config()
+            sbx_runner = runner or DockerSandboxRunner()
+            sbx_runner.stop_and_remove_container(row.container_id, cfg)
 
     transition_execution_state(
         db,
@@ -311,6 +352,86 @@ def cancel_execution(
     db.commit()
     db.refresh(row)
     return _to_response(row)
+
+
+def _run_sandbox_worker(
+    execution_id: int,
+    session_factory: sessionmaker[Session],
+    runner: Any,
+    config: Any,
+    cancel_event: threading.Event,
+) -> None:
+    from app.sandbox.execution_engine import SandboxExecutionEngine
+
+    db = session_factory()
+    try:
+        engine = SandboxExecutionEngine(runner=runner)
+        engine.execute(db, execution_id, config=config, cancel_event=cancel_event)
+    finally:
+        db.close()
+        with _ACTIVE_RUN_LOCK:
+            _ACTIVE_RUN_EVENTS.pop(execution_id, None)
+
+
+def start_execution(
+    db: Session,
+    execution_id: int,
+    *,
+    background_tasks: BackgroundTasks | None = None,
+    session_factory: sessionmaker[Session] | None = None,
+    runner: Any = None,
+    config: Any = None,
+) -> TestExecutionResponse:
+    """Start sandbox execution for an approved and queued TestExecution request."""
+    from app.sandbox.config import load_sandbox_config
+    from app.sandbox.execution_engine import SandboxExecutionEngine
+
+    cfg = config or load_sandbox_config()
+    if not cfg.enabled:
+        raise SandboxDisabledError(
+            "Docker sandbox execution is disabled (SANDBOX_ENABLED=false)."
+        )
+
+    row = db.get(TestExecution, execution_id)
+    if row is None:
+        raise ExecutionNotFoundError(f"Test execution with id {execution_id} was not found.")
+
+    if not row.explicit_approval:
+        raise InvalidExecutionTransitionError("Execution request lacks explicit human approval.")
+    if TestExecutionStatus(row.execution_status) != TestExecutionStatus.QUEUED:
+        raise InvalidExecutionTransitionError(
+            f"Execution must be in 'queued' state to start, got '{row.execution_status}'."
+        )
+
+    with _ACTIVE_RUN_LOCK:
+        if execution_id in _ACTIVE_RUN_EVENTS:
+            raise DuplicateActiveExecutionRunError(
+                f"Execution {execution_id} is already running in the sandbox."
+            )
+        cancel_event = threading.Event()
+        _ACTIVE_RUN_EVENTS[execution_id] = cancel_event
+
+    if background_tasks is not None:
+        from app.db.session import SessionLocal
+
+        factory = session_factory or SessionLocal
+        background_tasks.add_task(
+            _run_sandbox_worker,
+            execution_id,
+            factory,
+            runner,
+            cfg,
+            cancel_event,
+        )
+        return _to_response(row)
+
+    try:
+        engine = SandboxExecutionEngine(runner=runner)
+        updated = engine.execute(db, execution_id, config=cfg, cancel_event=cancel_event)
+        return _to_response(updated)
+    finally:
+        with _ACTIVE_RUN_LOCK:
+            _ACTIVE_RUN_EVENTS.pop(execution_id, None)
 
 
 def record_execution_error(
@@ -375,6 +496,8 @@ def get_execution_results(db: Session, execution_id: int) -> TestExecutionResult
             status=r.status,
             output=r.output,
             error_message=r.error_message,
+            sanitized_traceback=r.sanitized_traceback,
+            code_identifier=r.code_identifier,
             duration=r.duration,
         )
         for r in result_rows
@@ -387,4 +510,9 @@ def get_execution_results(db: Session, execution_id: int) -> TestExecutionResult
         results=results,
         logs=logs,
         error_details=row.error_details,
+        exit_code=row.exit_code,
+        stdout=row.stdout,
+        stderr=row.stderr,
+        output_truncated=bool(row.output_truncated),
+        timed_out=bool(row.timed_out),
     )

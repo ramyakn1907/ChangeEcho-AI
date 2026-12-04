@@ -45,10 +45,21 @@ class Settings(BaseSettings):
     MAX_CLONE_SIZE_MB: int = 250
     MAX_DIFF_FILE_SIZE_BYTES: int = 524_288
 
+    SANDBOX_ENABLED: bool = False
     SANDBOX_IMAGE: str = "changeecho-sandbox:latest"
     SANDBOX_TIMEOUT_SECONDS: int = 60
+    SANDBOX_MAX_TIMEOUT_SECONDS: int = 300
     SANDBOX_MEMORY_LIMIT: str = "512m"
     SANDBOX_CPU_LIMIT: float = 1.0
+    SANDBOX_PID_LIMIT: int = 64
+    SANDBOX_MAX_ARTIFACT_BYTES: int = 65_536
+    SANDBOX_MAX_WORKSPACE_BYTES: int = 524_288
+    SANDBOX_MAX_OUTPUT_BYTES: int = 65_536
+    SANDBOX_WORKSPACE_ROOT: str = ""
+    SANDBOX_USER: str = "65534:65534"
+    SANDBOX_TMPFS_SIZE: str = "64m"
+    SANDBOX_CLEANUP_CONTAINERS: bool = True
+    DOCKER_BASE_URL: str = ""
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

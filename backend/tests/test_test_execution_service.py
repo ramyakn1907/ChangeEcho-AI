@@ -129,16 +129,14 @@ def test_state_transitions_and_invalid_transition_rejection(db_session: Session)
     transition_execution_state(db_session, row, TestExecutionStatus.RUNNING)
     assert row.started_at is not None
 
-    # Running execution cannot be cancelled via cancel_execution (only pending/queued)
-    db_session.commit()
-    with pytest.raises(InvalidExecutionTransitionError):
-        cancel_execution(db_session, row.id)
-
     transition_execution_state(db_session, row, TestExecutionStatus.COMPLETED)
     assert row.completed_at is not None
     db_session.commit()
 
-    # Terminal state cannot transition
+    # Terminal state cannot be cancelled or transitioned
+    with pytest.raises(InvalidExecutionTransitionError):
+        cancel_execution(db_session, row.id)
+
     with pytest.raises(InvalidExecutionTransitionError):
         transition_execution_state(db_session, row, TestExecutionStatus.RUNNING)
 

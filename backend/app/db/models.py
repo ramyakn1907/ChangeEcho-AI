@@ -435,6 +435,12 @@ class TestExecution(Base):
     error_details: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     logs_json: Mapped[Optional[list[dict[str, Any]]]] = mapped_column(JSON, nullable=True)
     execution_metadata_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    container_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True)
+    exit_code: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    stdout: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    stderr: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    output_truncated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    timed_out: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -464,6 +470,8 @@ class TestResult(Base):
     status: Mapped[str] = mapped_column(String(32), nullable=False)
     output: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    sanitized_traceback: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    code_identifier: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     duration: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
 
     execution: Mapped["TestExecution"] = relationship(back_populates="results")
