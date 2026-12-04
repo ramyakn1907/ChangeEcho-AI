@@ -28,6 +28,7 @@ const ScopedPlaceholder: React.FC<{ title: string; description: string }> = ({
 import { AnalysisDetailPage } from './AnalysisDetailPage';
 import { DependencyGraphPage as LiveDependencyGraphPage } from './DependencyGraphPage';
 import { ImpactAnalysisPage as LiveImpactAnalysisPage } from '../impact/ImpactAnalysisPage';
+import { TestDiscoveryPage as LiveTestDiscoveryPage } from '../tests/TestDiscoveryPage';
 
 export const AnalysisOverviewPage: React.FC = () => <AnalysisDetailPage section="overview" />;
 
@@ -35,12 +36,7 @@ export const DependencyGraphPage: React.FC = () => <LiveDependencyGraphPage />;
 
 export const ImpactAnalysisPage: React.FC = () => <LiveImpactAnalysisPage />;
 
-export const TestDiscoveryPage: React.FC = () => (
-  <ScopedPlaceholder
-    title="Test Discovery & Prioritization"
-    description="Discovered tests, coverage gaps, generated test code, and regression plans."
-  />
-);
+export const TestDiscoveryPage: React.FC = () => <LiveTestDiscoveryPage />;
 
 export const TestExecutionPage: React.FC = () => (
   <ScopedPlaceholder

@@ -55,6 +55,16 @@ npm run build
 - `RiskAnalysisPanel` & `RiskAssessmentPanel`: Keep deterministic `RiskFinding` records clearly separated from `risk_assessment` agent reports, release blockers, and mitigations.
 - `EvidenceQualityPanel`: Displays evidence strength distribution (`strong`, `moderate`, `weak`, `insufficient`, `conflicting`) and flagged evidence issues.
 
+## Test Strategy, Discovery, Coverage & Regression Planning Architecture
+
+- `TestDiscoveryPage` (`/analysis/:analysisId/tests`): Organizes Test Strategy, Test Discovery, Coverage Gaps, Test Prioritization, and Regression Planning into dedicated tabs with `TestIntelligenceSummary`.
+- `TestStrategyPanel`: Displays prioritized test recommendations, heuristic priority explanations, and human-review indicators.
+- `TestDiscoveryPanel` & `TestSourceMappingPanel`: Lists discovered repository tests (distinct from executed tests) and distinguishes direct AST/import mappings from naming-convention or unmapped tests.
+- `CoverageGapPanel`: Displays backend coverage gap categories (`NO_TEST_FOUND`, `HIGH_RISK_UNTESTED`, `COVERAGE_UNKNOWN`, etc.) without treating missing coverage data as `0%`.
+- `TestPrioritizationPanel` & `RegressionPlanPanel`: Displays backend priority scores and builds regression plans (`POST /api/v1/analyses/{analysis_id}/prioritize-tests`) as planning artifacts only, without auto-approving or executing tests.
+- `TestCaseGenerationPanel` & `TestCaseDetailsPanel`: Lists generated test cases with preconditions, ordered steps, expected results, traceability, and human-review indicators.
+- `TestCodeGenerationPanel` & `GeneratedCodeValidationPanel`: Displays generated pytest code as escaped read-only text (never executed in the browser), copy/download actions, syntax/static validation findings, and explicitly separates the 4 lifecycle states: **Code Generated**, **AST/Syntax Validated**, **Human Reviewed**, and **Executed**.
+
 ## Routes
 
 - `/` — System Overview dashboard
@@ -66,6 +76,7 @@ npm run build
 - `/analysis/:analysisId/symbols` — AST changed symbols table with signature diffs
 - `/analysis/:analysisId/dependencies` — Interactive dependency graph visualization
 - `/analysis/:analysisId/impact` — Impact, dependency reasoning, risk & evidence analysis
+- `/analysis/:analysisId/tests` — Test strategy, discovery, coverage gaps, prioritization & regression planning
 
 ## Integrated Endpoints
 
@@ -97,3 +108,19 @@ npm run build
 - `GET /api/v1/analyses/{analysis_id}/risk/statistics`
 - `GET /api/v1/analyses/{analysis_id}/risk/{finding_id}`
 - `GET /api/v1/analyses/{analysis_id}/risk-assessment`
+- `GET /api/v1/analyses/{analysis_id}/test-strategy`
+- `GET /api/v1/analyses/{analysis_id}/generated-test-cases`
+- `POST /api/v1/analyses/{analysis_id}/discover-tests`
+- `GET /api/v1/analyses/{analysis_id}/discovered-tests`
+- `GET /api/v1/analyses/{analysis_id}/test-mappings`
+- `GET /api/v1/analyses/{analysis_id}/coverage-gaps`
+- `GET /api/v1/analyses/{analysis_id}/test-discovery-summary`
+- `POST /api/v1/analyses/{analysis_id}/prioritize-tests`
+- `GET /api/v1/analyses/{analysis_id}/prioritized-tests`
+- `GET /api/v1/analyses/{analysis_id}/regression-plans`
+- `GET /api/v1/regression-plans/{plan_id}`
+- `GET /api/v1/regression-plans/{plan_id}/selected-tests`
+- `GET /api/v1/regression-plans/{plan_id}/excluded-tests`
+- `POST /api/v1/analyses/{analysis_id}/agents/execute` (`test_case_generation`, `test_code_generation`)
+- `GET /api/v1/analyses/{analysis_id}/generated-test-code`
+- `GET /api/v1/analyses/{analysis_id}/generated-test-code/{code_id}`

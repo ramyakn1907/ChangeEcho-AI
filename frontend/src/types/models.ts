@@ -669,6 +669,279 @@ export interface RiskAssessmentReport {
   output: RiskAssessmentOutput;
 }
 
+export type TestCategory =
+  | 'UNIT'
+  | 'INTEGRATION'
+  | 'REGRESSION'
+  | 'API'
+  | 'DATABASE'
+  | 'CONTRACT'
+  | 'SECURITY'
+  | 'PERFORMANCE'
+  | 'END_TO_END'
+  | 'MANUAL_REVIEW'
+  | string;
+
+export type TestPriority = 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'NOT_SELECTED' | string;
+
+export type TestFramework =
+  | 'pytest'
+  | 'unittest'
+  | 'jest'
+  | 'vitest'
+  | 'playwright'
+  | 'pattern_only'
+  | 'unknown'
+  | string;
+
+export type CoverageStatus =
+  | 'NO_TEST_FOUND'
+  | 'SYMBOL_NOT_COVERED'
+  | 'HIGH_RISK_UNTESTED'
+  | 'INDIRECT_TEST_COVERAGE'
+  | 'EXECUTION_NOT_VERIFIED'
+  | 'LOW_MEASURED_COVERAGE'
+  | 'COVERAGE_UNKNOWN'
+  | string;
+
+export interface TestRecommendation {
+  recommendation_id: string;
+  title: string;
+  description: string;
+  test_type: TestCategory;
+  priority: TestPriority;
+  priority_score: number;
+  priority_explanation: string;
+  affected_files: string[];
+  affected_symbols: string[];
+  related_impact_finding_ids: number[];
+  related_risk_item_ids: string[];
+  dependency_paths: string[][];
+  evidence_references: string[];
+  reason_for_recommendation: string;
+  expected_validation_outcome: string;
+  human_review_required: boolean;
+}
+
+export interface TestStrategyCoverageGap {
+  gap_id: string;
+  component: string;
+  file_path?: string | null;
+  gap_status: string;
+  description: string;
+  evidence_references: string[];
+  recommended_action: string;
+}
+
+export interface TestStrategySummary {
+  total_recommendations: number;
+  recommendations_by_priority: Record<string, number>;
+  recommendations_by_type: Record<string, number>;
+  total_scenarios: number;
+  total_coverage_gaps: number;
+  human_review_required_count: number;
+  prioritization_formula: string;
+}
+
+export interface TestStrategy {
+  analysis_id: number;
+  agent_name: string;
+  agent_version: string;
+  execution_status: string;
+  model_used?: string | null;
+  confidence_score: number;
+  analysis_mode: string;
+  strategy_summary: TestStrategySummary;
+  total_recommendations: number;
+  filtered_recommendations: number;
+  recommendations: TestRecommendation[];
+  coverage_gaps: TestStrategyCoverageGap[];
+}
+
+export interface DiscoveredTest {
+  test_identifier: string;
+  test_file_path: string;
+  function_or_class_name: string;
+  framework: TestFramework;
+  language: string;
+  test_type: string;
+  related_source_files: string[];
+  related_source_symbols: string[];
+  discovery_method: string;
+  evidence_references: string[];
+  confidence: number;
+  previously_executed: boolean;
+  execution_status: string;
+}
+
+export interface TestSourceMapping {
+  mapping_id: string;
+  test_identifier: string;
+  test_file_path: string;
+  source_file?: string | null;
+  source_symbol?: string | null;
+  mapping_method: string;
+  confidence_score: number;
+  evidence_references: string[];
+}
+
+export interface CoverageGap {
+  gap_id: string;
+  category: CoverageStatus;
+  priority: string;
+  component_file: string;
+  component_symbol?: string | null;
+  description: string;
+  recommended_test_type: string;
+  related_discovered_tests: string[];
+  related_impact_finding_ids: number[];
+  risk_level?: string | null;
+  measured_coverage_available: boolean;
+  measured_coverage_percent?: number | null;
+  evidence_references: string[];
+  human_review_required: boolean;
+}
+
+export interface TestDiscoverySummary {
+  total_discovered_tests: number;
+  tests_by_framework: Record<string, number>;
+  tests_by_language: Record<string, number>;
+  tests_by_discovery_method: Record<string, number>;
+  direct_mappings_count: number;
+  indirect_mappings_count: number;
+  unmapped_tests_count: number;
+  changed_components_with_tests: string[];
+  changed_components_without_tests: string[];
+  high_risk_components_without_tests: string[];
+  execution_verification_counts: Record<string, number>;
+  measured_coverage_available: boolean;
+  coverage_status_note: string;
+  coverage_gap_breakdown: Record<string, number>;
+}
+
+export interface TestDiscoveryResult {
+  report_id: number;
+  analysis_id: number;
+  repository_id: number;
+  discovery_mode: string;
+  human_review_required: boolean;
+  summary: TestDiscoverySummary;
+  created_at: string;
+  output: {
+    executive_summary: string;
+    discovery_mode: string;
+    summary: TestDiscoverySummary;
+    discovered_tests: DiscoveredTest[];
+    mappings: TestSourceMapping[];
+    coverage_gaps: CoverageGap[];
+    recommendations: string[];
+    confidence_score: number;
+    human_review_required: boolean;
+    limitations: string[];
+  };
+}
+
+export interface PrioritizedTest {
+  test_identifier: string;
+  test_name: string;
+  test_file_path?: string | null;
+  test_framework: string;
+  test_source: 'discovered' | 'generated' | 'manual' | string;
+  related_changed_files: string[];
+  related_changed_symbols: string[];
+  related_impact_findings: number[];
+  related_risk_findings: string[];
+  dependency_paths: string[][];
+  dependency_distance?: number | null;
+  evidence_confidence: number;
+  evidence_strength: string;
+  is_direct_relationship: boolean;
+  previous_execution_status?: string | null;
+  estimated_duration_seconds?: number | null;
+  priority_score: number;
+  priority_category: TestPriority;
+  selection_reasons: Array<{
+    reason_code: string;
+    description: string;
+    score_delta: number;
+    evidence_references: string[];
+  }>;
+  evidence_references: string[];
+  human_review_required: boolean;
+}
+
+export type SelectedTest = PrioritizedTest;
+
+export interface ExcludedTest {
+  test_identifier: string;
+  test_name: string;
+  test_framework: string;
+  test_source: string;
+  priority_score: number;
+  priority_category: TestPriority;
+  exclusion_reason: string;
+  constraint_applied: string;
+}
+
+export interface TestSelectionConstraints {
+  max_tests?: number | null;
+  max_estimated_duration_seconds?: number | null;
+  min_priority_category?: TestPriority | null;
+  include_frameworks?: string[];
+  exclude_frameworks?: string[];
+  include_paths?: string[];
+  exclude_paths?: string[];
+  include_previously_failing?: boolean;
+  include_generated?: boolean;
+  include_manual?: boolean;
+}
+
+export interface PrioritizeTestsRequest {
+  selection_mode?: 'TARGETED' | 'IMPACT_BASED' | 'RISK_BASED' | 'FULL_REGRESSION' | 'CUSTOM' | string;
+  constraints?: TestSelectionConstraints;
+}
+
+export interface RegressionPlanSummary {
+  total_eligible_tests: number;
+  total_selected_tests: number;
+  total_excluded_tests: number;
+  tests_by_priority_category: Record<string, number>;
+  tests_by_framework: Record<string, number>;
+  tests_by_source_type: Record<string, number>;
+  selection_mode: string;
+  selection_confidence_summary: number;
+  estimated_execution_duration_seconds?: number | null;
+  tests_associated_with_changed_files: number;
+  tests_associated_with_changed_symbols: number;
+  tests_associated_with_high_risk: number;
+  tests_with_unknown_relevance: number;
+  exclusion_reasons: string[];
+  human_review_required: boolean;
+}
+
+export interface RegressionPlan {
+  plan_id: number;
+  analysis_id: number;
+  selection_mode: string;
+  prioritization_mode: string;
+  human_review_required: boolean;
+  summary: RegressionPlanSummary;
+  created_at: string;
+  plan: {
+    executive_summary: string;
+    prioritization_mode: string;
+    selection_mode: string;
+    constraints: TestSelectionConstraints;
+    summary: RegressionPlanSummary;
+    prioritized_tests: PrioritizedTest[];
+    selected_tests: SelectedTest[];
+    excluded_tests: ExcludedTest[];
+    evidence_references: string[];
+    human_review_required: boolean;
+    limitations: string[];
+  };
+}
+
 export interface TestSuggestion {
   id: number;
   analysis_id: number;
@@ -681,28 +954,156 @@ export interface TestSuggestion {
   source_agent?: string | null;
 }
 
+export interface TestCasePrecondition {
+  description: string;
+}
+
+export interface TestCaseStep {
+  step_number: number;
+  action: string;
+  expected_observation?: string | null;
+}
+
+export interface TestCaseExpectedResult {
+  description: string;
+  assertion_target?: string | null;
+}
+
+export interface TestCaseDataRequirement {
+  name: string;
+  description: string;
+  constraints?: string | null;
+}
+
+export interface TestCaseTraceability {
+  related_files: string[];
+  related_symbols: string[];
+  related_recommendation_ids: string[];
+  related_impact_finding_ids: number[];
+  related_risk_item_ids: string[];
+  evidence_references: string[];
+}
+
 export interface GeneratedTestCase {
   test_case_id: string;
   title: string;
+  description?: string;
   objective: string;
   test_category: string;
+  test_type?: string;
   priority: string;
+  status?: 'draft' | 'validated' | 'needs_review' | 'rejected' | string;
+  preconditions?: TestCasePrecondition[];
+  test_data_requirements?: TestCaseDataRequirement[];
+  test_steps?: TestCaseStep[];
+  expected_results?: TestCaseExpectedResult[];
   related_files: string[];
   related_symbols: string[];
+  related_recommendation_ids?: string[];
+  related_impact_finding_ids?: number[];
+  related_risk_item_ids?: string[];
+  evidence_references?: string[];
+  insufficient_evidence?: boolean;
   human_review_required: boolean;
   generation_mode: string;
 }
 
-export interface GeneratedTestCode {
+export interface TestCaseGenerationRequest {
+  analysis_id: number;
+  include_negative_cases?: boolean;
+  include_boundary_cases?: boolean;
+  max_test_cases?: number;
+}
+
+export interface TestCaseGenerationSummary {
+  total_test_cases: number;
+  cases_by_category: Record<string, number>;
+  cases_by_priority: Record<string, number>;
+  human_review_required_count: number;
+  insufficient_evidence_count: number;
+  rejected_or_downgraded_count: number;
+}
+
+export interface GeneratedTestCasesResponse {
+  analysis_id: number;
+  agent_name: string;
+  agent_version: string;
+  execution_status: string;
+  model_used?: string | null;
+  confidence_score: number;
+  generation_mode: string;
+  summary: TestCaseGenerationSummary;
+  total_test_cases: number;
+  filtered_test_cases: number;
+  test_cases: GeneratedTestCase[];
+}
+
+export interface TestCodeValidationFinding {
+  validation_status: string;
+  severity: string;
+  line_number?: number | null;
+  explanation: string;
+  recommended_correction: string;
+}
+
+export interface GeneratedCodeValidation {
+  syntax_valid: boolean;
+  static_safe: boolean;
+  status: 'generated' | 'needs_review' | 'template_incomplete' | 'rejected_unsafe' | string;
+  findings: TestCodeValidationFinding[];
+}
+
+export interface TestCodeArtifact {
   generated_code_id: string;
   test_case_id: string;
+  recommendation_id?: string | null;
   language: string;
   framework: string;
   file_name: string;
   source_code: string;
+  test_function_names?: string[];
+  imported_modules?: string[];
+  required_fixtures?: string[];
+  dependencies?: string[];
+  evidence_references?: string[];
+  syntax_validation_status?: string;
+  static_validation_status?: string;
+  validation?: GeneratedCodeValidation;
   status: string;
+  missing_implementation_details?: string[];
   generation_mode: string;
   human_review_required: boolean;
+}
+
+export type GeneratedTestCode = TestCodeArtifact;
+
+export interface TestCodeGenerationRequest {
+  analysis_id: number;
+  language?: string;
+  framework?: string;
+  max_code_artifacts?: number;
+}
+
+export interface TestCodeGenerationSummary {
+  total_artifacts: number;
+  valid_count: number;
+  template_count: number;
+  rejected_unsafe_count: number;
+  human_review_required_count: number;
+}
+
+export interface GeneratedTestCodeResponse {
+  analysis_id: number;
+  agent_name: string;
+  agent_version: string;
+  execution_status: string;
+  model_used?: string | null;
+  confidence_score: number;
+  generation_mode: string;
+  summary: TestCodeGenerationSummary;
+  total_artifacts: number;
+  filtered_artifacts: number;
+  artifacts: TestCodeArtifact[];
 }
 
 export interface TestExecution {
