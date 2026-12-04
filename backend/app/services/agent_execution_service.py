@@ -17,6 +17,7 @@ from app.agents.orchestrator import AgentOrchestrator
 from app.agents.registry import AgentRegistry, default_agent_registry
 from app.agents.risk_assessment_agent import RiskAssessmentAgent
 from app.agents.test_case_generation_agent import TestCaseGenerationAgent
+from app.agents.test_code_generation_agent import TestCodeGenerationAgent
 from app.agents.test_strategy_agent import TestStrategyAgent
 from app.agents.schemas import (
     AgentExecutionConfig,
@@ -33,6 +34,7 @@ from app.db.models import (
     ChangedFile,
     ChangedSymbol,
     EvidenceRecord,
+    GeneratedTestCodeRecord,
     GraphNode,
     ImpactFinding,
     Repository,
@@ -110,6 +112,7 @@ def register_builtin_agents(registry: AgentRegistry = default_agent_registry) ->
         RiskAssessmentAgent,
         TestStrategyAgent,
         TestCaseGenerationAgent,
+        TestCodeGenerationAgent,
     ):
         try:
             registry.get(agent_cls.agent_name)
@@ -269,6 +272,7 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
     di_out = _latest_agent_output("dependency_impact")
     ra_out = _latest_agent_output("risk_assessment")
     ts_out = _latest_agent_output("test_strategy")
+    tcg_out = _latest_agent_output("test_case_generation")
 
     return AnalysisContext(
         analysis_id=analysis.id,
@@ -292,6 +296,7 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
             "latest_dependency_impact_output": di_out,
             "latest_risk_assessment_output": ra_out,
             "latest_test_strategy_output": ts_out,
+            "latest_test_case_generation_output": tcg_out,
         },
     )
 
@@ -321,24 +326,24 @@ async def execute_agents_for_analysis(
         req_by_name = {r.agent_name: r for r in requests}
         for res in summary.results:
             req = req_by_name.get(res.agent_name)
-            db.add(
-                AgentExecution(
-                    analysis_id=analysis_id,
-                    agent_name=res.agent_name,
-                    agent_version=res.agent_version,
-                    execution_status=res.status.value,
-                    input_metadata=req.task_input.model_dump() if req else {},
-                    structured_output=res.structured_output,
-                    confidence_score=res.confidence_score,
-                    warnings=res.warnings,
-                    errors=res.errors,
-                    model_used=res.model_used,
-                    token_usage=res.token_usage,
-                    execution_duration=res.execution_duration_ms,
-                    started_at=started_at,
-                    completed_at=completed_at,
-                )
+            exec_row = AgentExecution(
+                analysis_id=analysis_id,
+                agent_name=res.agent_name,
+                agent_version=res.agent_version,
+                execution_status=res.status.value,
+                input_metadata=req.task_input.model_dump() if req else {},
+                structured_output=res.structured_output,
+                confidence_score=res.confidence_score,
+                warnings=res.warnings,
+                errors=res.errors,
+                model_used=res.model_used,
+                token_usage=res.token_usage,
+                execution_duration=res.execution_duration_ms,
+                started_at=started_at,
+                completed_at=completed_at,
             )
+            db.add(exec_row)
+            db.flush()
             if res.agent_name == "test_case_generation" and res.status == AgentStatus.SUCCESS:
                 db.execute(
                     delete(TestSuggestion).where(
@@ -359,6 +364,37 @@ async def execute_agents_for_analysis(
                             case_identifier=str(tc.get("test_case_id") or "")[:64],
                             source_agent="test_case_generation",
                             metadata_json=tc,
+                        )
+                    )
+            elif res.agent_name == "test_code_generation" and res.status == AgentStatus.SUCCESS:
+                db.execute(
+                    delete(GeneratedTestCodeRecord).where(
+                        GeneratedTestCodeRecord.analysis_id == analysis_id,
+                    )
+                )
+                for art in res.structured_output.get("artifacts", []):
+                    db.add(
+                        GeneratedTestCodeRecord(
+                            analysis_id=analysis_id,
+                            agent_execution_id=exec_row.id,
+                            code_identifier=str(art.get("generated_code_id") or "")[:64],
+                            test_case_id=str(art.get("test_case_id") or "")[:64],
+                            recommendation_id=(
+                                str(art["recommendation_id"])[:64]
+                                if art.get("recommendation_id")
+                                else None
+                            ),
+                            language=str(art.get("language") or "python")[:32],
+                            framework=str(art.get("framework") or "pytest")[:32],
+                            file_name=str(art.get("file_name") or "test_generated.py")[:255],
+                            source_code=str(art.get("source_code") or ""),
+                            validation_report=art.get("validation"),
+                            generation_status=str(art.get("status") or "needs_review")[:32],
+                            generation_mode=str(
+                                art.get("generation_mode") or "deterministic_fallback"
+                            )[:32],
+                            human_review_required=bool(art.get("human_review_required", True)),
+                            metadata_json=art,
                         )
                     )
         db.commit()

@@ -231,6 +231,18 @@ The `test_case_generation` agent (`v1.0.0`) converts Test Strategy recommendatio
 - **Persistence:** Persists generated test cases into `test_suggestions` (`source_agent="test_case_generation"`) without overwriting manual suggestions or `TestExecution` results.
 - **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/generated-test-cases` (supports `test_category`, `priority`, `human_review_required`, `generation_mode`, `limit`, and `offset`).
 
+### Test Code Generation Agent (`test_code_generation`)
+
+- **Purpose:** Converts persisted generated test cases (`test_case_generation`) into reviewable, AST-validated `pytest` test code artifacts (and clearly marked review templates when implementation details are missing).
+- **Language & Framework:** Python (`python`) with `pytest`.
+- **Static & AST Validation:** Every generated artifact is parsed with Python `ast.parse` (never executed) to verify syntax, extract `def test_*` functions, imports, and fixtures, and reject unsafe calls or imports (`eval`, `exec`, `compile`, `__import__`, `subprocess`, `os.system`, `shutil.rmtree`, `socket`, `requests`, `httpx`, `os.getenv`).
+- **Unsafe / Hallucinated LLM Fallback:** LLM code overrides that fail AST syntax, trigger safety rules, or reference ungrounded files/test case IDs are rejected with warnings and fall back to deterministic validated artifacts.
+- **Persistence & Non-Destructive Guarantees:** Persists `GeneratedTestCodeRecord` rows (`generated_test_codes`) linked to `AgentExecution` without overwriting manual `TestSuggestion` rows or existing `TestExecution`/`TestResult` records.
+- **Retrieval endpoints:**
+  - `GET /api/v1/analyses/{analysis_id}/generated-test-code` (supports `language`, `framework`, `validation_status`, `generation_mode`, `human_review_required`, `limit`, and `offset`).
+  - `GET /api/v1/analyses/{analysis_id}/generated-test-code/{code_id}` (returns a single generated test code artifact).
+- **Limitations:** Generated code is statically AST-validated only and is never automatically executed; templates missing concrete module signatures require human completion before running in CI.
+
 ### Dependency & Impact Reasoning Agent
 
 The `dependency_impact` agent (`v1.0.0`) traces direct and transitive downstream dependents over the persisted NetworkX dependency graph, computes deduplicated blast-radius metrics, and prioritizes exposed components:
@@ -279,6 +291,18 @@ The `test_case_generation` agent (`v1.0.0`) converts Test Strategy recommendatio
 - **Quality validation & deduplication:** Validates every referenced file, symbol, recommendation ID, finding ID, and risk ID against `AnalysisContext`; consolidates duplicates while preserving all supporting references; flags incomplete cases for human review.
 - **Persistence:** Persists generated test cases into `test_suggestions` (`source_agent="test_case_generation"`) without overwriting manual suggestions or `TestExecution` results.
 - **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/generated-test-cases` (supports `test_category`, `priority`, `human_review_required`, `generation_mode`, `limit`, and `offset`).
+
+### Test Code Generation Agent (`test_code_generation`)
+
+- **Purpose:** Converts persisted generated test cases (`test_case_generation`) into reviewable, AST-validated `pytest` test code artifacts (and clearly marked review templates when implementation details are missing).
+- **Language & Framework:** Python (`python`) with `pytest`.
+- **Static & AST Validation:** Every generated artifact is parsed with Python `ast.parse` (never executed) to verify syntax, extract `def test_*` functions, imports, and fixtures, and reject unsafe calls or imports (`eval`, `exec`, `compile`, `__import__`, `subprocess`, `os.system`, `shutil.rmtree`, `socket`, `requests`, `httpx`, `os.getenv`).
+- **Unsafe / Hallucinated LLM Fallback:** LLM code overrides that fail AST syntax, trigger safety rules, or reference ungrounded files/test case IDs are rejected with warnings and fall back to deterministic validated artifacts.
+- **Persistence & Non-Destructive Guarantees:** Persists `GeneratedTestCodeRecord` rows (`generated_test_codes`) linked to `AgentExecution` without overwriting manual `TestSuggestion` rows or existing `TestExecution`/`TestResult` records.
+- **Retrieval endpoints:**
+  - `GET /api/v1/analyses/{analysis_id}/generated-test-code` (supports `language`, `framework`, `validation_status`, `generation_mode`, `human_review_required`, `limit`, and `offset`).
+  - `GET /api/v1/analyses/{analysis_id}/generated-test-code/{code_id}` (returns a single generated test code artifact).
+- **Limitations:** Generated code is statically AST-validated only and is never automatically executed; templates missing concrete module signatures require human completion before running in CI.
 
 ## Local Installation & Startup
 

@@ -168,6 +168,10 @@ class Analysis(TimestampMixin, Base):
         back_populates="analysis",
         cascade="all, delete-orphan",
     )
+    generated_test_codes: Mapped[list["GeneratedTestCodeRecord"]] = relationship(
+        back_populates="analysis",
+        cascade="all, delete-orphan",
+    )
 
 
 class ChangedFile(Base):
@@ -505,3 +509,40 @@ class AgentExecution(Base):
     )
 
     analysis: Mapped["Analysis"] = relationship(back_populates="agent_executions")
+
+
+class GeneratedTestCodeRecord(Base):
+    """Persisted generated test source code artifact (stored as untrusted text, never executed)."""
+
+    __tablename__ = "generated_test_codes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    analysis_id: Mapped[int] = mapped_column(
+        ForeignKey("analyses.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    agent_execution_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("agent_executions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    code_identifier: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    test_case_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    recommendation_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    language: Mapped[str] = mapped_column(String(32), nullable=False, default="python")
+    framework: Mapped[str] = mapped_column(String(32), nullable=False, default="pytest")
+    file_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    source_code: Mapped[str] = mapped_column(Text, nullable=False)
+    validation_report: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    generation_status: Mapped[str] = mapped_column(String(32), nullable=False)
+    generation_mode: Mapped[str] = mapped_column(String(32), nullable=False)
+    human_review_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    metadata_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    analysis: Mapped["Analysis"] = relationship(back_populates="generated_test_codes")

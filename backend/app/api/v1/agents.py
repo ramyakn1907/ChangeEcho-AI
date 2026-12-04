@@ -36,6 +36,14 @@ from app.schemas.test_case_generation import (
     TestCaseCategory,
     TestCaseGenerationOutput,
 )
+from app.schemas.test_code_generation import (
+    GeneratedTestCode,
+    GeneratedTestCodeRetrievalResponse,
+    TestCodeGenerationOutput,
+    TestCodeStatus,
+    TestFramework,
+    TestLanguage,
+)
 from app.schemas.test_strategy import (
     CoverageGapStatus,
     TestPriority,
@@ -514,4 +522,133 @@ def get_generated_test_cases_endpoint(
         total_test_cases=total_cases,
         filtered_test_cases=len(filtered),
         test_cases=filtered[offset : offset + limit],
+    )
+
+
+@router.get(
+    "/analyses/{analysis_id}/generated-test-code",
+    response_model=GeneratedTestCodeRetrievalResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get latest generated test code artifacts for an analysis",
+    responses={
+        404: {"description": "Analysis not found or no successful Test Code Generation result exists."},
+    },
+)
+def get_generated_test_code_endpoint(
+    analysis_id: int,
+    language: TestLanguage | None = Query(default=None, description="Filter by target language."),
+    framework: TestFramework | None = Query(default=None, description="Filter by test framework."),
+    validation_status: TestCodeStatus | None = Query(
+        default=None, description="Filter by AST/static validation status."
+    ),
+    generation_mode: str | None = Query(
+        default=None, description="Filter by generation mode (ai_assisted or deterministic)."
+    ),
+    human_review_required: bool | None = Query(
+        default=None, description="Filter by human review requirement."
+    ),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> GeneratedTestCodeRetrievalResponse:
+    """Return the latest successful Test Code Generation Agent output with filtering and pagination."""
+    if db.get(Analysis, analysis_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Analysis with id {analysis_id} was not found.",
+        )
+
+    latest = db.execute(
+        select(AgentExecution)
+        .where(
+            AgentExecution.analysis_id == analysis_id,
+            AgentExecution.agent_name == "test_code_generation",
+            AgentExecution.execution_status == AgentStatus.SUCCESS.value,
+        )
+        .order_by(AgentExecution.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+    if latest is None or not latest.structured_output:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No successful test_code_generation result found for analysis {analysis_id}.",
+        )
+
+    full_output = TestCodeGenerationOutput.model_validate(latest.structured_output)
+    total_artifacts = len(full_output.artifacts)
+
+    filtered = full_output.artifacts
+    if language is not None:
+        filtered = [a for a in filtered if a.language == language]
+    if framework is not None:
+        filtered = [a for a in filtered if a.framework == framework]
+    if validation_status is not None:
+        filtered = [a for a in filtered if a.status == validation_status]
+    if generation_mode is not None:
+        filtered = [a for a in filtered if a.generation_mode == generation_mode]
+    if human_review_required is not None:
+        filtered = [a for a in filtered if a.human_review_required == human_review_required]
+
+    return GeneratedTestCodeRetrievalResponse(
+        analysis_id=analysis_id,
+        agent_name=latest.agent_name,
+        agent_version=latest.agent_version,
+        execution_status=latest.execution_status,
+        model_used=latest.model_used,
+        confidence_score=latest.confidence_score,
+        generation_mode=full_output.generation_mode,
+        summary=full_output.summary,
+        total_artifacts=total_artifacts,
+        filtered_artifacts=len(filtered),
+        artifacts=filtered[offset : offset + limit],
+    )
+
+
+@router.get(
+    "/analyses/{analysis_id}/generated-test-code/{code_id}",
+    response_model=GeneratedTestCode,
+    status_code=status.HTTP_200_OK,
+    summary="Get a single generated test code artifact by ID",
+    responses={
+        404: {"description": "Analysis, generation result, or artifact ID not found."},
+    },
+)
+def get_generated_test_code_by_id_endpoint(
+    analysis_id: int,
+    code_id: str,
+    db: Session = Depends(get_db),
+) -> GeneratedTestCode:
+    """Return a single generated test code artifact for an analysis."""
+    if db.get(Analysis, analysis_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Analysis with id {analysis_id} was not found.",
+        )
+
+    latest = db.execute(
+        select(AgentExecution)
+        .where(
+            AgentExecution.analysis_id == analysis_id,
+            AgentExecution.agent_name == "test_code_generation",
+            AgentExecution.execution_status == AgentStatus.SUCCESS.value,
+        )
+        .order_by(AgentExecution.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+    if latest is None or not latest.structured_output:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No successful test_code_generation result found for analysis {analysis_id}.",
+        )
+
+    full_output = TestCodeGenerationOutput.model_validate(latest.structured_output)
+    for artifact in full_output.artifacts:
+        if artifact.generated_code_id == code_id:
+            return artifact
+
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Generated test code artifact '{code_id}' was not found for analysis {analysis_id}.",
     )
