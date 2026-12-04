@@ -73,6 +73,14 @@ npm run build
 - `ExecutionConfigurationPanel` & `ExecutionMonitorPanel`: Supports direct single-execution runs (`POST /api/v1/test-executions/{execution_id}/run`) and regression plan orchestrations (`SEQUENTIAL`, `PARALLEL`, `BATCHED`) with automatic polling only while non-terminal.
 - `ExecutionLogsPanel` & `ExecutionResultsPanel`: Renders lifecycle logs, `stdout`/`stderr`, and test outcomes as escaped plain text.
 
+## Historical Execution Analytics & Regression Intelligence Architecture
+
+- `ExecutionAnalyticsPage` (`/analytics`, lazy-loaded): Organizes **Overview**, **Execution Trends**, **Flaky Tests**, **Regression Intelligence**, **Test Reliability**, and **Historical Comparison** with repository and time-window filters (`ALL_TIME`, `LAST_7_DAYS`, `LAST_30_DAYS`, `LAST_90_DAYS`, `CUSTOM`).
+- `ExecutionAnalyticsDashboard` & `ExecutionTrendCharts`: Display pass/fail/skip metrics and duration statistics while keeping missing durations as `Unavailable` (never `0s`).
+- `FlakyTestAnalysisPanel` & `TestReliabilityPanel`: Surface flaky-test candidates (requiring `min_observations`) and per-test reliability categories (`RELIABLE`, `MOSTLY_RELIABLE`, `UNSTABLE`, `INSUFFICIENT_DATA`).
+- `RegressionIntelligencePanel` & `HistoricalComparisonPanel`: Display correlated regression patterns and repository-scoped historical comparisons (`POST /api/v1/repositories/{repository_id}/execution-analytics/compare`).
+- **Bundle & Code Splitting**: `DependencyGraphPage` (`@xyflow/react`) and `ExecutionAnalyticsPage` are lazy-loaded via `React.lazy` + `Suspense` so React Flow is isolated to its own chunk and not loaded on unrelated routes.
+
 ## Routes
 
 - `/` — System Overview dashboard
@@ -86,6 +94,7 @@ npm run build
 - `/analysis/:analysisId/impact` — Impact, dependency reasoning, risk & evidence analysis
 - `/analysis/:analysisId/tests` — Test strategy, discovery, coverage gaps, prioritization & regression planning
 - `/analysis/:analysisId/executions` — Human approval, Docker readiness, execution orchestration, logs & results
+- `/analytics` — Historical execution analytics, flaky tests, reliability & regression comparison
 
 ## Integrated Endpoints
 
@@ -146,3 +155,12 @@ npm run build
 - `POST /api/v1/orchestrations/{orchestration_id}/cancel`
 - `POST /api/v1/orchestrations/{orchestration_id}/retry-failed`
 - `GET /api/v1/analyses/{analysis_id}/orchestrations`
+- `GET /api/v1/repositories/{repository_id}/execution-analytics`
+- `POST /api/v1/analyses/{analysis_id}/execution-analytics`
+- `GET /api/v1/analyses/{analysis_id}/execution-analytics`
+- `GET /api/v1/execution-analytics/{report_id}`
+- `GET /api/v1/repositories/{repository_id}/flaky-tests`
+- `GET /api/v1/repositories/{repository_id}/regression-patterns`
+- `GET /api/v1/repositories/{repository_id}/test-reliability`
+- `GET /api/v1/repositories/{repository_id}/execution-trends`
+- `POST /api/v1/repositories/{repository_id}/execution-analytics/compare`

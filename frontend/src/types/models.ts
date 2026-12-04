@@ -1328,25 +1328,204 @@ export interface ExecutionCancellationResponse {
   message: string;
 }
 
+export type AnalyticsPeriod =
+  | 'LAST_7_DAYS'
+  | 'LAST_30_DAYS'
+  | 'LAST_90_DAYS'
+  | 'ALL_TIME'
+  | 'CUSTOM'
+  | string;
+
+export interface AnalyticsTimeRange {
+  period: AnalyticsPeriod;
+  start_date?: string | null;
+  end_date?: string | null;
+}
+
+export interface ExecutionAnalyticsSummary {
+  period: AnalyticsPeriod;
+  time_range_start?: string | null;
+  time_range_end?: string | null;
+  sample_size: number;
+  unique_tests_count: number;
+  total_executions: number;
+  passed_executions: number;
+  failed_executions: number;
+  skipped_executions: number;
+  cancelled_executions: number;
+  pass_rate_denominator: number;
+  pass_rate?: number | null;
+  failure_rate?: number | null;
+  pass_rate_note?: string;
+  average_duration_seconds?: number | null;
+  median_duration_seconds?: number | null;
+  duration_sample_size: number;
+  data_available: boolean;
+}
+
+export type HistoricalExecutionSummary = ExecutionAnalyticsSummary;
+
+export interface ExecutionHistoryPoint {
+  label?: string;
+  bucket?: string;
+  timestamp?: string;
+  total?: number;
+  passed?: number;
+  failed?: number;
+  skipped?: number;
+  failure_rate?: number | null;
+  pass_rate?: number | null;
+  average_duration_seconds?: number | null;
+  [key: string]: unknown;
+}
+
+export interface ExecutionTrend {
+  trend: 'INCREASING' | 'DECREASING' | 'STABLE' | 'INSUFFICIENT_DATA' | string;
+  sample_size: number;
+  time_range_start?: string | null;
+  time_range_end?: string | null;
+  earlier_failure_rate?: number | null;
+  recent_failure_rate?: number | null;
+  bucket_points: ExecutionHistoryPoint[];
+  rationale: string;
+}
+
+export interface TestReliabilityMetric {
+  test_identifier: string;
+  total_observations: number;
+  passed_count: number;
+  failed_count: number;
+  skipped_count: number;
+  retry_count: number;
+  pass_rate?: number | null;
+  reliability_score?: number | null;
+  reliability_category: 'RELIABLE' | 'MOSTLY_RELIABLE' | 'UNSTABLE' | 'INSUFFICIENT_DATA' | string;
+  confidence_score: number;
+  time_range_start?: string | null;
+  time_range_end?: string | null;
+  rationale: string;
+}
+
+export interface FlakyTestCandidate {
+  test_identifier: string;
+  total_completed_observations: number;
+  passed_count: number;
+  failed_count: number;
+  outcome_transition_count: number;
+  flakiness_indicator: number;
+  classification: 'POTENTIAL_FLAKY' | 'NOT_ENOUGH_EVIDENCE' | 'NO_FLAKINESS_DETECTED' | string;
+  failure_pattern_type: string;
+  supporting_execution_ids: number[];
+  failure_categories: string[];
+  confidence: number;
+  human_review_required: boolean;
+  time_range_start?: string | null;
+  time_range_end?: string | null;
+}
+
+export interface RegressionPattern {
+  pattern_id: string;
+  pattern_type: string;
+  description: string;
+  affected_tests: string[];
+  related_source_components: string[];
+  historical_execution_ids: number[];
+  related_analysis_ids: number[];
+  failure_categories: string[];
+  evidence_strength: string;
+  confidence: number;
+  human_review_required: boolean;
+  sample_size: number;
+  time_range_start?: string | null;
+  time_range_end?: string | null;
+}
+
+export interface ExecutionDurationMetric {
+  sample_size: number;
+  time_range_start?: string | null;
+  time_range_end?: string | null;
+  mean_duration_seconds?: number | null;
+  median_duration_seconds?: number | null;
+  min_duration_seconds?: number | null;
+  max_duration_seconds?: number | null;
+  duration_stddev_seconds?: number | null;
+  duration_trend: string;
+  slowest_tests: Array<Record<string, unknown>>;
+  duration_spike_tests: Array<Record<string, unknown>>;
+}
+
+export interface RegressionComparison {
+  baseline_label: string;
+  current_label: string;
+  baseline_sample_size: number;
+  current_sample_size: number;
+  baseline_pass_rate?: number | null;
+  current_pass_rate?: number | null;
+  pass_rate_delta?: number | null;
+  baseline_failure_rate?: number | null;
+  current_failure_rate?: number | null;
+  failure_rate_delta?: number | null;
+  newly_failing_tests: string[];
+  recovered_tests: string[];
+  recurring_failures: string[];
+  new_failure_categories: string[];
+  baseline_mean_duration_seconds?: number | null;
+  current_mean_duration_seconds?: number | null;
+  duration_delta_seconds?: number | null;
+  newly_detected_flaky_tests: string[];
+  population_difference_note?: string | null;
+}
+
+export interface ComparePeriodsRequest {
+  baseline_analysis_id?: number | null;
+  current_analysis_id?: number | null;
+  baseline_orchestration_id?: number | null;
+  current_orchestration_id?: number | null;
+  baseline_start_date?: string | null;
+  baseline_end_date?: string | null;
+  current_start_date?: string | null;
+  current_end_date?: string | null;
+}
+
 export interface ExecutionAnalytics {
   executive_summary: string;
   analytics_mode: string;
   repository_id?: number | null;
   analysis_id?: number | null;
-  summary: {
-    total_executions: number;
-    unique_tests_count: number;
-    pass_rate?: number | null;
-    failure_rate?: number | null;
-    data_available: boolean;
+  summary: ExecutionAnalyticsSummary;
+  reliability_metrics?: TestReliabilityMetric[];
+  reliability_distribution?: Record<string, number>;
+  failure_frequency?: {
+    sample_size: number;
+    failures_by_category: Record<string, number>;
+    failures_by_test: Record<string, number>;
   };
-  flaky_test_candidates: Array<{
-    test_identifier: string;
-    classification: string;
-    total_completed_observations: number;
-    confidence: number;
+  failure_trend?: ExecutionTrend;
+  flaky_test_candidates: FlakyTestCandidate[];
+  regression_patterns?: RegressionPattern[];
+  duration_metrics?: ExecutionDurationMetric;
+  historical_comparison?: RegressionComparison | null;
+  recommendations?: Array<{
+    recommendation_id: string;
+    category: string;
+    priority: string;
+    title: string;
+    description: string;
+    evidence_references: string[];
+    human_review_required: boolean;
   }>;
   human_review_required: boolean;
+  limitations?: string[];
+}
+
+export interface AnalyticsReportPersistedResponse {
+  report_id: number;
+  repository_id?: number | null;
+  analysis_id?: number | null;
+  analytics_mode: string;
+  human_review_required: boolean;
+  created_at: string;
+  analytics: ExecutionAnalytics;
 }
 
 export interface EvidenceRecord {
