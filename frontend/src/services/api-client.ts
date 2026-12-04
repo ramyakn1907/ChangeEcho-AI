@@ -1,0 +1,143 @@
+import type { APIError } from '../types/models';
+
+const DEFAULT_API_BASE_URL = 'http://127.0.0.1:8000';
+const DEFAULT_TIMEOUT_MS = 15_000;
+
+export function getApiBaseUrl(): string {
+  const configured = import.meta.env.VITE_API_BASE_URL;
+  if (typeof configured === 'string' && configured.trim().length > 0) {
+    return configured.trim().replace(/\/$/, '');
+  }
+  return DEFAULT_API_BASE_URL;
+}
+
+export class ApiClientError extends Error implements APIError {
+  status: number;
+  detail?: unknown;
+  isNetworkError?: boolean;
+  isTimeout?: boolean;
+
+  constructor(err: APIError) {
+    super(err.message);
+    this.name = 'ApiClientError';
+    this.status = err.status;
+    this.detail = err.detail;
+    this.isNetworkError = err.isNetworkError;
+    this.isTimeout = err.isTimeout;
+  }
+}
+
+export function normalizeApiError(error: unknown, fallbackStatus = 0): ApiClientError {
+  if (error instanceof ApiClientError) {
+    return error;
+  }
+  if (error instanceof DOMException && error.name === 'AbortError') {
+    return new ApiClientError({
+      status: 408,
+      message: 'Request timed out while communicating with ChangeEcho AI backend.',
+      isTimeout: true,
+    });
+  }
+  if (error instanceof TypeError) {
+    return new ApiClientError({
+      status: 0,
+      message: 'Network error: unable to reach ChangeEcho AI backend.',
+      isNetworkError: true,
+    });
+  }
+  if (error instanceof Error) {
+    return new ApiClientError({
+      status: fallbackStatus,
+      message: error.message,
+    });
+  }
+  return new ApiClientError({
+    status: fallbackStatus,
+    message: 'An unexpected API error occurred.',
+  });
+}
+
+export interface RequestOptions extends Omit<RequestInit, 'body'> {
+  body?: unknown;
+  timeoutMs?: number;
+  isMultipart?: boolean;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  const baseUrl = getApiBaseUrl();
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const url = `${baseUrl}${normalizedPath}`;
+
+  const controller = new AbortController();
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  const headers = new Headers(options.headers);
+  headers.set('Accept', 'application/json');
+
+  let body: BodyInit | undefined;
+  if (options.body !== undefined) {
+    if (options.isMultipart && options.body instanceof FormData) {
+      body = options.body;
+    } else {
+      headers.set('Content-Type', 'application/json');
+      body = JSON.stringify(options.body);
+    }
+  }
+
+  try {
+    const response = await fetch(url, {
+      ...options,
+      headers,
+      body,
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      let detail: unknown = undefined;
+      let message = `API request failed with status ${response.status}`;
+      try {
+        const parsed = (await response.json()) as { detail?: unknown; message?: string };
+        detail = parsed.detail ?? parsed;
+        if (typeof parsed.detail === 'string') {
+          message = parsed.detail;
+        } else if (typeof parsed.message === 'string') {
+          message = parsed.message;
+        }
+      } catch {
+        // Ignore non-JSON error bodies
+      }
+      throw new ApiClientError({
+        status: response.status,
+        message,
+        detail,
+      });
+    }
+
+    if (response.status === 204) {
+      return undefined as T;
+    }
+
+    return (await response.json()) as T;
+  } catch (err) {
+    throw normalizeApiError(err);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export const apiClient = {
+  get: <T>(path: string, options?: RequestOptions) =>
+    apiRequest<T>(path, { ...options, method: 'GET' }),
+  post: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    apiRequest<T>(path, { ...options, method: 'POST', body }),
+  put: <T>(path: string, body?: unknown, options?: RequestOptions) =>
+    apiRequest<T>(path, { ...options, method: 'PUT', body }),
+  delete: <T>(path: string, options?: RequestOptions) =>
+    apiRequest<T>(path, { ...options, method: 'DELETE' }),
+  upload: <T>(path: string, formData: FormData, options?: RequestOptions) =>
+    apiRequest<T>(path, { ...options, method: 'POST', body: formData, isMultipart: true }),
+};

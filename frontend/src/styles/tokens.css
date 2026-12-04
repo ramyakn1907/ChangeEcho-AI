@@ -1,0 +1,14 @@
+:root {
+  --ce-bg: #020617;
+  --ce-surface: #0f172a;
+  --ce-surface-elevated: #1e293b;
+  --ce-text-primary: #f8fafc;
+  --ce-text-secondary: #94a3b8;
+  --ce-border: rgba(51, 65, 85, 0.7);
+  --ce-accent: #6366f1;
+  --ce-accent-soft: rgba(99, 102, 241, 0.15);
+  --ce-success: #10b981;
+  --ce-warning: #f59e0b;
+  --ce-danger: #f43f5e;
+  --ce-info: #38bdf8;
+}

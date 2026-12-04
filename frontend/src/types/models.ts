@@ -1,0 +1,246 @@
+export type AnalysisStatus =
+  | 'pending'
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | string;
+
+export interface APIError {
+  status: number;
+  message: string;
+  detail?: unknown;
+  isNetworkError?: boolean;
+  isTimeout?: boolean;
+}
+
+export interface HealthStatus {
+  status: 'ok' | 'degraded' | string;
+  service: string;
+  environment: string;
+  database: string;
+  llm_provider: string;
+}
+
+export interface SandboxHealthStatus {
+  ready: boolean;
+  sandbox_enabled: boolean;
+  config_valid: boolean;
+  docker_available: boolean;
+  image_available: boolean;
+  image_name: string;
+  detail: string;
+}
+
+export interface Repository {
+  id: number;
+  name: string;
+  source_type: 'github' | 'zip' | string;
+  repository_url?: string | null;
+  default_branch: string;
+  ingestion_status: string;
+  last_ingested_at?: string | null;
+  ingestion_error?: string | null;
+  ingestion_metadata?: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RepositoryListResponse {
+  items: Repository[];
+  total: number;
+  skip: number;
+  limit: number;
+}
+
+export interface Analysis {
+  id: number;
+  repository_id: number;
+  status: AnalysisStatus;
+  base_commit?: string | null;
+  target_commit?: string | null;
+  current_stage?: string | null;
+  progress_percentage: number;
+  retry_count: number;
+  started_at?: string | null;
+  completed_at?: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ChangedFile {
+  id: number;
+  file_path: string;
+  previous_file_path?: string | null;
+  change_type: string;
+  language?: string | null;
+  added_lines: number;
+  deleted_lines: number;
+  diff_summary?: string | null;
+}
+
+export interface DependencyNode {
+  id: string;
+  label?: string;
+  node_type?: string;
+  file_path?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface DependencyEdge {
+  source: string;
+  target: string;
+  edge_type?: string;
+  weight?: number;
+}
+
+export interface ImpactFinding {
+  id: number;
+  analysis_id: number;
+  impact_level: 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL' | string;
+  title: string;
+  affected_component: string;
+  explanation: string;
+  evidence_reference?: string | null;
+  origin_node_id?: string | null;
+  affected_node_id?: string | null;
+  affected_file_path?: string | null;
+  affected_symbol?: string | null;
+  impact_score: number;
+  impact_type: string;
+  dependency_distance: number;
+  evidence_strength?: string | null;
+  evidence_confidence_score?: number | null;
+  risk_score?: number | null;
+  risk_level?: string | null;
+}
+
+export interface RiskFinding {
+  finding_id: number;
+  affected_component: string;
+  affected_file_path?: string | null;
+  risk_score: number;
+  risk_level: string;
+  evidence_confidence_score?: number | null;
+  evidence_strength?: string | null;
+  risk_factors: string[];
+  recommendations: string[];
+  low_confidence_warning?: string | null;
+}
+
+export interface TestSuggestion {
+  id: number;
+  analysis_id: number;
+  test_name: string;
+  test_type: string;
+  description: string;
+  priority: string;
+  status: string;
+  case_identifier?: string | null;
+  source_agent?: string | null;
+}
+
+export interface GeneratedTestCase {
+  test_case_id: string;
+  title: string;
+  objective: string;
+  test_category: string;
+  priority: string;
+  related_files: string[];
+  related_symbols: string[];
+  human_review_required: boolean;
+  generation_mode: string;
+}
+
+export interface GeneratedTestCode {
+  generated_code_id: string;
+  test_case_id: string;
+  language: string;
+  framework: string;
+  file_name: string;
+  source_code: string;
+  status: string;
+  generation_mode: string;
+  human_review_required: boolean;
+}
+
+export interface TestExecution {
+  execution_id: number;
+  analysis_id: number;
+  selected_code_ids: string[];
+  explicit_approval: boolean;
+  approved_by?: string | null;
+  execution_status: string;
+  created_at: string;
+  approved_at?: string | null;
+  queued_at?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  error_details?: string | null;
+  execution_enabled: boolean;
+}
+
+export interface ExecutionResult {
+  id: number;
+  test_name: string;
+  status: string;
+  output?: string | null;
+  error_message?: string | null;
+  sanitized_traceback?: string | null;
+  code_identifier?: string | null;
+  duration?: number | null;
+}
+
+export interface ExecutionOrchestration {
+  orchestration_id: number;
+  analysis_id: number;
+  regression_plan_id: number;
+  execution_mode: string;
+  status: string;
+  sandbox_ready: boolean;
+  sandbox_detail: string;
+  created_at: string;
+}
+
+export interface ExecutionAnalytics {
+  executive_summary: string;
+  analytics_mode: string;
+  repository_id?: number | null;
+  analysis_id?: number | null;
+  summary: {
+    total_executions: number;
+    unique_tests_count: number;
+    pass_rate?: number | null;
+    failure_rate?: number | null;
+    data_available: boolean;
+  };
+  flaky_test_candidates: Array<{
+    test_identifier: string;
+    classification: string;
+    total_completed_observations: number;
+    confidence: number;
+  }>;
+  human_review_required: boolean;
+}
+
+export interface EvidenceRecord {
+  id: number;
+  analysis_id: number;
+  source_file: string;
+  line_start?: number | null;
+  line_end?: number | null;
+  evidence_type: string;
+  description: string;
+  quality_status?: string | null;
+  assessed_confidence?: number | null;
+}
+
+export interface AnalysisReport {
+  id: number;
+  analysis_id: number;
+  report_type: string;
+  analysis_mode: string;
+  human_review_required: boolean;
+  summary: string;
+  risk_score: number;
+  created_at: string;
+}
