@@ -27,6 +27,12 @@ cp .env.example .env
 
 Never commit `.env` or real API keys. By default, `LLM_PROVIDER=mock` is configured for local development without external API keys.
 
+### GitHub Private Repository Permissions
+
+Public GitHub repositories are ingested without credentials. For private repositories, set `GITHUB_TOKEN` in `.env` using a Personal Access Token with read-only repository contents access:
+- **Fine-grained PAT:** Select target repositories and grant **Contents: Read-only**.
+- **Classic PAT:** Grant the `repo` scope.
+
 ## Local Installation & Startup
 
 ### 1. Backend (FastAPI)

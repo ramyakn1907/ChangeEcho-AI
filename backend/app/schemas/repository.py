@@ -8,7 +8,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.db.models import RepositorySourceType
+from app.db.models import IngestionStatus, RepositorySourceType
 
 
 def _validate_http_url(url: str) -> str:
@@ -148,6 +148,8 @@ class RepositoryResponse(BaseModel):
     source_type: RepositorySourceType
     repository_url: Optional[str] = None
     default_branch: str
+    ingestion_status: IngestionStatus = IngestionStatus.PENDING
+    last_ingested_at: Optional[datetime] = None
     created_at: datetime
     updated_at: datetime
 

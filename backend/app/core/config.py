@@ -33,6 +33,11 @@ class Settings(BaseSettings):
 
     GITHUB_TOKEN: str = ""
     MAX_ZIP_SIZE_MB: int = 50
+    INGESTION_WORKSPACE_DIR: str = ""
+    GIT_CLONE_TIMEOUT_SECONDS: int = 120
+    MAX_REPO_FILES: int = 5000
+    MAX_FILE_SIZE_BYTES: int = 1_048_576
+    MAX_CLONE_SIZE_MB: int = 250
 
     SANDBOX_IMAGE: str = "changeecho-sandbox:latest"
     SANDBOX_TIMEOUT_SECONDS: int = 60

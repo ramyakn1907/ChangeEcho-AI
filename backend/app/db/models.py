@@ -19,6 +19,15 @@ class RepositorySourceType(str, enum.Enum):
     ZIP = "zip"
 
 
+class IngestionStatus(str, enum.Enum):
+    """Lifecycle states for repository ingestion."""
+
+    PENDING = "pending"
+    CLONING = "cloning"
+    COMPLETED = "completed"
+    FAILED = "failed"
+
+
 class AnalysisStatus(str, enum.Enum):
     """Lifecycle states for an analysis run."""
 
@@ -75,6 +84,17 @@ class Repository(TimestampMixin, Base):
     )
     repository_url: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
     default_branch: Mapped[str] = mapped_column(String(255), nullable=False, default="main")
+    ingestion_status: Mapped[IngestionStatus] = mapped_column(
+        Enum(IngestionStatus, native_enum=False, length=32),
+        nullable=False,
+        default=IngestionStatus.PENDING,
+    )
+    last_ingested_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    ingestion_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    ingestion_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
     analyses: Mapped[list["Analysis"]] = relationship(
         back_populates="repository",
