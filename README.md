@@ -213,6 +213,15 @@ The `risk_assessment` agent (`v1.0.0`) interprets existing deterministic risk sc
 - **Evidence traceability & LLM validation:** Every risk item references persisted finding/evidence/risk IDs; LLM responses referencing unknown files or finding IDs are rejected in favor of `deterministic_fallback`.
 - **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/risk-assessment` (supports `severity`, `risk_category`, `confidence`, `human_review_required`, `limit`, and `offset`).
 
+### Test Strategy Agent
+
+The `test_strategy` agent (`v1.0.0`) converts changed files, symbols, dependency paths, impact findings, and risk assessments into prioritized test recommendations, concrete scenarios, and coverage gap analyses (without executing tests):
+- **Supported task types:** `test_strategy`, `regression_test_planning`, `test_coverage_analysis`.
+- **Supported test types:** `UNIT`, `INTEGRATION`, `REGRESSION`, `API`, `DATABASE`, `CONTRACT`, `SECURITY`, `PERFORMANCE`, `END_TO_END`, `MANUAL_REVIEW`.
+- **Prioritization formula (`0–100`):** `impact_score * 0.45 + risk_score * 0.30 + distance_weight + evidence_confidence * 0.15` (`CRITICAL >= 80`, `HIGH >= 60`, `MEDIUM >= 40`, `LOW < 40`).
+- **Coverage gap classifications:** `confirmed_coverage_gap`, `potential_coverage_gap`, `unknown_coverage_status`.
+- **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/test-strategy` (supports `priority`, `test_type`, `human_review_required`, `gap_status`, `limit`, and `offset`).
+
 ### Dependency & Impact Reasoning Agent
 
 The `dependency_impact` agent (`v1.0.0`) traces direct and transitive downstream dependents over the persisted NetworkX dependency graph, computes deduplicated blast-radius metrics, and prioritizes exposed components:
@@ -243,6 +252,15 @@ The `risk_assessment` agent (`v1.0.0`) interprets existing deterministic risk sc
 - **Risk categories:** `REGRESSION`, `DEPENDENCY`, `DATA_INTEGRITY`, `SECURITY`, `PERFORMANCE`, `INTEGRATION`, `TEST_COVERAGE`, `EVIDENCE_QUALITY`, `RELEASE_READINESS`.
 - **Evidence traceability & LLM validation:** Every risk item references persisted finding/evidence/risk IDs; LLM responses referencing unknown files or finding IDs are rejected in favor of `deterministic_fallback`.
 - **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/risk-assessment` (supports `severity`, `risk_category`, `confidence`, `human_review_required`, `limit`, and `offset`).
+
+### Test Strategy Agent
+
+The `test_strategy` agent (`v1.0.0`) converts changed files, symbols, dependency paths, impact findings, and risk assessments into prioritized test recommendations, concrete scenarios, and coverage gap analyses (without executing tests):
+- **Supported task types:** `test_strategy`, `regression_test_planning`, `test_coverage_analysis`.
+- **Supported test types:** `UNIT`, `INTEGRATION`, `REGRESSION`, `API`, `DATABASE`, `CONTRACT`, `SECURITY`, `PERFORMANCE`, `END_TO_END`, `MANUAL_REVIEW`.
+- **Prioritization formula (`0–100`):** `impact_score * 0.45 + risk_score * 0.30 + distance_weight + evidence_confidence * 0.15` (`CRITICAL >= 80`, `HIGH >= 60`, `MEDIUM >= 40`, `LOW < 40`).
+- **Coverage gap classifications:** `confirmed_coverage_gap`, `potential_coverage_gap`, `unknown_coverage_status`.
+- **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/test-strategy` (supports `priority`, `test_type`, `human_review_required`, `gap_status`, `limit`, and `offset`).
 
 ## Local Installation & Startup
 

@@ -16,6 +16,7 @@ from app.agents.dependency_impact_agent import DependencyImpactAgent
 from app.agents.orchestrator import AgentOrchestrator
 from app.agents.registry import AgentRegistry, default_agent_registry
 from app.agents.risk_assessment_agent import RiskAssessmentAgent
+from app.agents.test_strategy_agent import TestStrategyAgent
 from app.agents.schemas import (
     AgentExecutionConfig,
     AgentExecutionRequest,
@@ -105,6 +106,7 @@ def register_builtin_agents(registry: AgentRegistry = default_agent_registry) ->
         ChangeUnderstandingAgent,
         DependencyImpactAgent,
         RiskAssessmentAgent,
+        TestStrategyAgent,
     ):
         try:
             registry.get(agent_cls.agent_name)

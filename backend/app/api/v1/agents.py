@@ -31,6 +31,13 @@ from app.schemas.risk_assessment import (
     RiskCategory,
     RiskConfidence,
 )
+from app.schemas.test_strategy import (
+    CoverageGapStatus,
+    TestPriority,
+    TestStrategyOutput,
+    TestStrategyRetrievalResponse,
+    TestType,
+)
 from app.services.agent_execution_service import (
     AnalysisNotFoundForAgentError,
     ConcurrentAgentExecutionError,
@@ -349,4 +356,82 @@ def get_risk_assessment_endpoint(
         total_risk_items=total_items,
         filtered_risk_items=len(filtered),
         output=paged_output,
+    )
+
+
+@router.get(
+    "/analyses/{analysis_id}/test-strategy",
+    response_model=TestStrategyRetrievalResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get latest Test Strategy Agent result",
+    responses={
+        404: {"description": "Analysis not found or no successful Test Strategy result exists."},
+    },
+)
+def get_test_strategy_endpoint(
+    analysis_id: int,
+    priority: TestPriority | None = Query(default=None, description="Filter by test priority."),
+    test_type: TestType | None = Query(default=None, description="Filter by test type."),
+    human_review_required: bool | None = Query(
+        default=None, description="Filter by human review requirement."
+    ),
+    gap_status: CoverageGapStatus | None = Query(
+        default=None, description="Filter coverage gaps by status."
+    ),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> TestStrategyRetrievalResponse:
+    """Return the latest successful Test Strategy Agent output with filtering and pagination."""
+    if db.get(Analysis, analysis_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Analysis with id {analysis_id} was not found.",
+        )
+
+    latest = db.execute(
+        select(AgentExecution)
+        .where(
+            AgentExecution.analysis_id == analysis_id,
+            AgentExecution.agent_name == "test_strategy",
+            AgentExecution.execution_status == AgentStatus.SUCCESS.value,
+        )
+        .order_by(AgentExecution.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+    if latest is None or not latest.structured_output:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No successful test_strategy result found for analysis {analysis_id}.",
+        )
+
+    full_output = TestStrategyOutput.model_validate(latest.structured_output)
+    total_recs = len(full_output.recommendations)
+
+    filtered_recs = full_output.recommendations
+    if priority is not None:
+        filtered_recs = [r for r in filtered_recs if r.priority == priority]
+    if test_type is not None:
+        filtered_recs = [r for r in filtered_recs if r.test_type == test_type]
+    if human_review_required is not None:
+        filtered_recs = [r for r in filtered_recs if r.human_review_required == human_review_required]
+
+    filtered_gaps = full_output.coverage_gaps
+    if gap_status is not None:
+        filtered_gaps = [g for g in filtered_gaps if g.gap_status == gap_status]
+
+    return TestStrategyRetrievalResponse(
+        analysis_id=analysis_id,
+        agent_name=latest.agent_name,
+        agent_version=latest.agent_version,
+        execution_status=latest.execution_status,
+        model_used=latest.model_used,
+        confidence_score=latest.confidence_score,
+        analysis_mode=full_output.analysis_mode,
+        strategy_summary=full_output.strategy_summary,
+        total_recommendations=total_recs,
+        filtered_recommendations=len(filtered_recs),
+        recommendations=filtered_recs[offset : offset + limit],
+        coverage_gaps=filtered_gaps,
     )
