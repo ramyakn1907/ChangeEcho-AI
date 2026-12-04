@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.exceptions import AgentNotFoundError, UnsupportedTaskTypeError
@@ -10,10 +11,16 @@ from app.agents.registry import default_agent_registry
 from app.agents.schemas import (
     AgentExecutionRecordResponse,
     AgentInfoResponse,
+    AgentStatus,
     ExecuteAgentsRequest,
     OrchestratedExecutionSummary,
 )
+from app.db.models import AgentExecution, Analysis
 from app.db.session import get_db
+from app.schemas.change_understanding import (
+    ChangeUnderstandingOutput,
+    ChangeUnderstandingRetrievalResponse,
+)
 from app.services.agent_execution_service import (
     AnalysisNotFoundForAgentError,
     ConcurrentAgentExecutionError,
@@ -129,3 +136,66 @@ async def execute_agents_endpoint(
         ) from exc
     except ConcurrentAgentExecutionError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.get(
+    "/analyses/{analysis_id}/change-understanding",
+    response_model=ChangeUnderstandingRetrievalResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get latest Change Understanding Agent result",
+    responses={
+        404: {"description": "Analysis not found or no successful Change Understanding result exists."},
+    },
+)
+def get_change_understanding_endpoint(
+    analysis_id: int,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> ChangeUnderstandingRetrievalResponse:
+    """Return the latest successful Change Understanding Agent output with pagination."""
+    if db.get(Analysis, analysis_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Analysis with id {analysis_id} was not found.",
+        )
+
+    latest = db.execute(
+        select(AgentExecution)
+        .where(
+            AgentExecution.analysis_id == analysis_id,
+            AgentExecution.agent_name == "change_understanding",
+            AgentExecution.execution_status == AgentStatus.SUCCESS.value,
+        )
+        .order_by(AgentExecution.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+    if latest is None or not latest.structured_output:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No successful change_understanding result found for analysis {analysis_id}.",
+        )
+
+    full_output = ChangeUnderstandingOutput.model_validate(latest.structured_output)
+    total_files = len(full_output.file_explanations)
+    total_symbols = len(full_output.symbol_explanations)
+
+    paged_output = full_output.model_copy(
+        update={
+            "file_explanations": full_output.file_explanations[offset : offset + limit],
+            "symbol_explanations": full_output.symbol_explanations[offset : offset + limit],
+        }
+    )
+
+    return ChangeUnderstandingRetrievalResponse(
+        analysis_id=analysis_id,
+        agent_name=latest.agent_name,
+        agent_version=latest.agent_version,
+        execution_status=latest.execution_status,
+        model_used=latest.model_used,
+        confidence_score=latest.confidence_score,
+        total_file_explanations=total_files,
+        total_symbol_explanations=total_symbols,
+        output=paged_output,
+    )

@@ -183,6 +183,28 @@ curl -X POST http://localhost:8000/api/v1/analyses/1/agents/execute \
   }'
 ```
 
+### Change Understanding Agent
+
+The `change_understanding` agent (`v1.0.0`) analyzes changed files, AST symbols, diffs, dependency impact findings, and evidence records to explain what changed and its potential behavioral implications:
+- **Supported task types:** `change_understanding`, `change_summary`, `behavioral_analysis`.
+- **LLM & deterministic fallback:** Invokes the configured `LLMProvider` with bounded, secret-free context. When `MockLLMProvider` is active or the LLM times out / returns malformed output, it falls back to deterministic rule-based conclusions (`analysis_mode="deterministic_fallback"`).
+- **Evidence grounding:** Every conclusion cites persisted `changed_file`, `changed_symbol`, or `evidence_record` references without inventing line numbers or IDs.
+- **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/change-understanding` (supports `limit` and `offset` pagination).
+
+```bash
+curl -X POST http://localhost:8000/api/v1/analyses/1/agents/execute \
+  -H "Content-Type: application/json" \
+  -d '{
+    "requests": [{
+      "agent_name": "change_understanding",
+      "task_input": {
+        "task_type": "change_understanding",
+        "parameters": {"analysis_depth": "standard", "include_evidence": true}
+      }
+    }]
+  }'
+```
+
 ## Local Installation & Startup
 
 ### 1. Backend (FastAPI)

@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.base import BaseAgent
+from app.agents.change_understanding_agent import ChangeUnderstandingAgent
 from app.agents.context import AnalysisContext
 from app.agents.orchestrator import AgentOrchestrator
 from app.agents.registry import AgentRegistry, default_agent_registry
@@ -92,11 +93,12 @@ class ContextDiagnosticAgent(BaseAgent):
 
 
 def register_builtin_agents(registry: AgentRegistry = default_agent_registry) -> None:
-    """Register built-in foundation agents idempotently."""
-    try:
-        registry.get(ContextDiagnosticAgent.agent_name)
-    except Exception:
-        registry.register(ContextDiagnosticAgent())
+    """Register built-in foundation and specialized agents idempotently."""
+    for agent_cls in (ContextDiagnosticAgent, ChangeUnderstandingAgent):
+        try:
+            registry.get(agent_cls.agent_name)
+        except Exception:
+            registry.register(agent_cls())
 
 
 register_builtin_agents()
@@ -132,6 +134,7 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
                 "language": cf.language,
                 "added_lines": cf.added_lines,
                 "deleted_lines": cf.deleted_lines,
+                "diff_excerpt": (cf.diff_summary or "")[:2000],
             }
         )
         syms = list(
@@ -142,12 +145,17 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
         for s in syms:
             changed_symbols.append(
                 {
+                    "id": s.id,
                     "file_path": cf.file_path,
                     "symbol_name": s.symbol_name,
                     "qualified_name": s.qualified_name,
                     "symbol_type": s.symbol_type,
                     "symbol_change_type": s.symbol_change_type,
                     "signature_changed": s.signature_changed,
+                    "old_signature": s.old_signature,
+                    "new_signature": s.new_signature,
+                    "old_start_line": s.old_start_line,
+                    "old_end_line": s.old_end_line,
                     "start_line": s.start_line,
                     "end_line": s.end_line,
                 }
