@@ -50,6 +50,7 @@ class FileChangeType(str, enum.Enum):
 class ImpactLevel(str, enum.Enum):
     """Severity levels for impact findings."""
 
+    INFORMATIONAL = "informational"
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
@@ -293,10 +294,16 @@ class EvidenceRecord(Base):
         nullable=False,
         index=True,
     )
+    finding_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("impact_findings.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     source_type: Mapped[str] = mapped_column(String(64), nullable=False)
     source_reference: Mapped[str] = mapped_column(String(512), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     confidence: Mapped[float] = mapped_column(Float, nullable=False, default=1.0)
+    metadata_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -304,10 +311,11 @@ class EvidenceRecord(Base):
     )
 
     analysis: Mapped["Analysis"] = relationship(back_populates="evidence_records")
+    finding: Mapped[Optional["ImpactFinding"]] = relationship(back_populates="evidence_records")
 
 
 class ImpactFinding(Base):
-    """Assessed impact on a component identified by graph and AI analysis."""
+    """Assessed impact on a component identified by graph and diff analysis."""
 
     __tablename__ = "impact_findings"
 
@@ -325,6 +333,15 @@ class ImpactFinding(Base):
     explanation: Mapped[str] = mapped_column(Text, nullable=False)
     confidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     evidence_reference: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    origin_node_id: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    affected_node_id: Mapped[Optional[str]] = mapped_column(String(512), nullable=True, index=True)
+    affected_file_path: Mapped[Optional[str]] = mapped_column(String(1024), nullable=True)
+    affected_symbol: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
+    impact_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    impact_type: Mapped[str] = mapped_column(String(32), nullable=False, default="direct")
+    dependency_distance: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    impact_path_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
+    metadata_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         server_default=func.now(),
@@ -332,6 +349,10 @@ class ImpactFinding(Base):
     )
 
     analysis: Mapped["Analysis"] = relationship(back_populates="impact_findings")
+    evidence_records: Mapped[list["EvidenceRecord"]] = relationship(
+        back_populates="finding",
+        cascade="all, delete-orphan",
+    )
 
 
 class TestSuggestion(TimestampMixin, Base):

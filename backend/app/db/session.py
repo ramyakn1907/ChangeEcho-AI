@@ -103,6 +103,27 @@ def _ensure_sqlite_schema_updates() -> None:
             "metadata_json": "JSON",
         },
     )
+    _ensure_sqlite_table_columns(
+        "evidence_records",
+        {
+            "finding_id": "INTEGER REFERENCES impact_findings(id) ON DELETE CASCADE",
+            "metadata_json": "JSON",
+        },
+    )
+    _ensure_sqlite_table_columns(
+        "impact_findings",
+        {
+            "origin_node_id": "VARCHAR(512)",
+            "affected_node_id": "VARCHAR(512)",
+            "affected_file_path": "VARCHAR(1024)",
+            "affected_symbol": "VARCHAR(512)",
+            "impact_score": "FLOAT NOT NULL DEFAULT 0.0",
+            "impact_type": "VARCHAR(32) NOT NULL DEFAULT 'direct'",
+            "dependency_distance": "INTEGER NOT NULL DEFAULT 1",
+            "impact_path_json": "JSON",
+            "metadata_json": "JSON",
+        },
+    )
 
 
 def init_db() -> None:

@@ -93,6 +93,27 @@ ChangeEcho AI builds a directed dependency graph (`networkx.MultiDiGraph`) over 
 - **JavaScript/TypeScript:** File/module nodes and basic `import`/`require` extraction with an advisory warning.
 - **Other languages:** File/module nodes with an unsupported-language warning.
 
+### Evidence-Based Code Impact Analysis
+
+ChangeEcho AI traces how file and AST symbol changes propagate through the persisted NetworkX dependency graph:
+- **Direct vs. Indirect vs. Unresolved:** 1-hop dependents are classified as `direct`, multi-hop dependents as `indirect`, and dynamic/unverified edges as `unresolved`.
+- **Impact paths:** Every finding records the exact graph path (e.g., `payment.process_payment -> order.create_order -> checkout.submit_order`), relationship types, and source files.
+- **Deterministic scoring (0–100):** Combines relationship weight (`CALLS`: 45, `INHERITS`: 42, `IMPORTS`: 32, `REFERENCES`: 25), changed symbol type weight, signature-change bonus (+7), distance decay, multi-path bonus (capped at +10), circular-dependency bonus (+8), and resolution multiplier (`resolved`: 1.0, `external`: 0.75, `unresolved`: 0.55).
+- **Severity thresholds:** `CRITICAL` (>= 80 and `resolved`), `HIGH` (>= 60), `MEDIUM` (>= 40), `LOW` (>= 20), `INFORMATIONAL` (< 20).
+- **Evidence traceability:** Each `ImpactFinding` persists linked `EvidenceRecord` rows referencing changed files, symbols, line ranges, and graph paths.
+
+**Impact Endpoints:**
+- `POST /api/v1/analyses/{analysis_id}/analyze-impact`
+- `GET /api/v1/analyses/{analysis_id}/impact`
+- `GET /api/v1/analyses/{analysis_id}/impact/statistics`
+- `GET /api/v1/analyses/{analysis_id}/impact/{finding_id}`
+- `GET /api/v1/analyses/{analysis_id}/impact/{finding_id}/evidence`
+- `GET /api/v1/analyses/{analysis_id}/impact/{finding_id}/path`
+
+**Known limitations:**
+- Requires both change analysis (`analyze-changes`) and dependency graph construction (`build-graph`) to be completed beforehand.
+- Dynamic/runtime dispatch and non-Python call graphs are marked `unresolved` rather than inferred.
+
 ## Local Installation & Startup
 
 ### 1. Backend (FastAPI)
