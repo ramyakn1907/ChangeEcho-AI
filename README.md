@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # ChangeEcho AI (`changeecho-ai`)
 
 ChangeEcho AI analyzes software repository changes, identifies potentially affected components, builds dependency graphs, uses AI agents to assess impact, recommends and generates regression tests, and produces evidence-backed reports.
@@ -79,3 +80,7 @@ Build the isolated sandbox runner image:
 ```bash
 docker compose --profile sandbox build sandbox
 ```
+=======
+# ChangeEcho-AI
+AI-powered code change impact analysis, risk assessment, dependency mapping, and intelligent test generation.
+>>>>>>> 6e45880626f9f7d2dc5f18bc729ada7e9f82af19
