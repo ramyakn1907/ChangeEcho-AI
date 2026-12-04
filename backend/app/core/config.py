@@ -33,6 +33,11 @@ class Settings(BaseSettings):
 
     GITHUB_TOKEN: str = ""
     MAX_ZIP_SIZE_MB: int = 50
+    MAX_ZIP_UPLOAD_SIZE_MB: int = 50
+    MAX_ZIP_ENTRIES: int = 5000
+    MAX_ZIP_EXTRACTED_SIZE_MB: int = 250
+    MAX_ZIP_COMPRESSION_RATIO: float = 100.0
+    ZIP_INGESTION_WORKSPACE_DIR: str = ""
     INGESTION_WORKSPACE_DIR: str = ""
     GIT_CLONE_TIMEOUT_SECONDS: int = 120
     MAX_REPO_FILES: int = 5000

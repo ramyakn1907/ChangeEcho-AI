@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import os
+from pathlib import Path
+import tempfile
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -15,6 +19,8 @@ from app.schemas.ingestion import (
     GitHubMetadataResponse,
     RepositoryFilesResponse,
     RepositoryIngestionResponse,
+    ZipMetadataResponse,
+    ZipRepositoryIngestionResponse,
 )
 from app.services.github_service import (
     GitHubAuthenticationError,
@@ -28,6 +34,18 @@ from app.services.github_service import (
     sanitize_message,
 )
 from app.services.repository_service import RepositoryNotFoundError, get_repository_by_id
+from app.services.zip_ingestion_service import (
+    InvalidZipArchiveError,
+    ZipIngestionError,
+    ZipSecurityError,
+    ZipSizeLimitError,
+    cleanup_zip_workspace,
+    detect_project_root,
+    extract_zip_repository,
+    get_zip_repository_files,
+    get_zip_repository_metadata,
+    get_zip_workspace_root,
+)
 
 router = APIRouter()
 
@@ -197,3 +215,141 @@ def get_repository_files_endpoint(
         total=len(files),
         files=files,
     )
+
+
+@router.post(
+    "/upload-zip",
+    response_model=ZipRepositoryIngestionResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Upload and ingest ZIP repository",
+    description="Upload a ZIP source archive, validate it for security, extract safely, and register metadata.",
+    responses={
+        400: {"description": "Invalid or unsafe ZIP archive."},
+        409: {"description": "Duplicate ZIP repository name."},
+        413: {"description": "ZIP upload or extracted size exceeds configured limits."},
+        422: {"description": "Invalid form input."},
+    },
+)
+async def upload_zip_repository_endpoint(
+    name: str = Form(..., description="Human-readable name for the ZIP repository."),
+    file: UploadFile = File(..., description="ZIP archive containing project source code."),
+    db: Session = Depends(get_db),
+) -> ZipRepositoryIngestionResponse:
+    """Securely upload, validate, extract, and register a ZIP repository."""
+    cleaned_name = name.strip()
+    if not cleaned_name:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Repository name must not be empty.",
+        )
+
+    if not file.filename or not file.filename.lower().endswith(".zip"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Uploaded file must have a .zip extension.",
+        )
+
+    existing = db.execute(
+        select(Repository).where(
+            Repository.name == cleaned_name,
+            Repository.source_type == RepositorySourceType.ZIP,
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A ZIP repository with this name is already registered.",
+        )
+
+    settings = get_settings()
+    max_upload_bytes = settings.MAX_ZIP_UPLOAD_SIZE_MB * 1024 * 1024
+    workspace_root = get_zip_workspace_root()
+
+    temp_fd, temp_name = tempfile.mkstemp(prefix="upload_", suffix=".zip", dir=workspace_root)
+    temp_zip_path = Path(temp_name)
+    extracted_dir: Path | None = None
+    repository: Repository | None = None
+
+    try:
+        total_written = 0
+        with os.fdopen(temp_fd, "wb") as out_file:
+            while True:
+                chunk = await file.read(65536)
+                if not chunk:
+                    break
+                total_written += len(chunk)
+                if total_written > max_upload_bytes:
+                    raise ZipSizeLimitError(
+                        f"Uploaded ZIP file exceeds maximum allowed size of {settings.MAX_ZIP_UPLOAD_SIZE_MB} MB."
+                    )
+                out_file.write(chunk)
+
+        repository = Repository(
+            name=cleaned_name,
+            source_type=RepositorySourceType.ZIP,
+            repository_url=None,
+            default_branch="main",
+            ingestion_status=IngestionStatus.CLONING,
+        )
+        db.add(repository)
+        db.commit()
+        db.refresh(repository)
+
+        extracted_dir = extract_zip_repository(temp_zip_path, workspace_root=workspace_root)
+        project_root = detect_project_root(extracted_dir)
+        files = get_zip_repository_files(project_root)
+        metadata = get_zip_repository_metadata(
+            project_root=project_root,
+            extracted_root=extracted_dir,
+            project_name=cleaned_name,
+            files=files,
+        )
+
+        repository.ingestion_status = IngestionStatus.COMPLETED
+        repository.last_ingested_at = datetime.now(timezone.utc)
+        repository.ingestion_error = None
+        repository.ingestion_metadata = {
+            "metadata": metadata,
+            "files": files,
+        }
+        db.commit()
+        db.refresh(repository)
+
+        return ZipRepositoryIngestionResponse(
+            repository_id=repository.id,
+            name=repository.name,
+            source_type=repository.source_type,
+            ingestion_status=repository.ingestion_status,
+            last_ingested_at=repository.last_ingested_at,
+            metadata=ZipMetadataResponse(**metadata),
+            discovered_files_count=len(files),
+            files=[DiscoveredFileResponse(**item) for item in files],
+        )
+    except ZipSizeLimitError as exc:
+        if repository is not None:
+            repository.ingestion_status = IngestionStatus.FAILED
+            repository.ingestion_error = str(exc)
+            db.commit()
+        else:
+            db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=str(exc),
+        ) from exc
+    except (InvalidZipArchiveError, ZipSecurityError, ZipIngestionError) as exc:
+        if repository is not None:
+            repository.ingestion_status = IngestionStatus.FAILED
+            repository.ingestion_error = str(exc)
+            db.commit()
+        else:
+            db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    finally:
+        await file.close()
+        if temp_zip_path.exists():
+            temp_zip_path.unlink(missing_ok=True)
+        if extracted_dir is not None:
+            cleanup_zip_workspace(extracted_dir, workspace_root=workspace_root)

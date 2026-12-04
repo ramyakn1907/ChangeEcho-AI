@@ -33,6 +33,21 @@ Public GitHub repositories are ingested without credentials. For private reposit
 - **Fine-grained PAT:** Select target repositories and grant **Contents: Read-only**.
 - **Classic PAT:** Grant the `repo` scope.
 
+### ZIP Repository Upload
+
+Upload a `.zip` source archive directly via `POST /api/v1/repositories/upload-zip`:
+
+```bash
+curl -X POST http://localhost:8000/api/v1/repositories/upload-zip \
+  -F "name=my-zip-project" \
+  -F "file=@/path/to/my-zip-project.zip"
+```
+
+**Supported formats & security restrictions:**
+- Only valid `.zip` archives with verified ZIP magic bytes are accepted (empty or malformed files are rejected).
+- All archive entries are inspected before extraction to block ZIP Slip (`../`), absolute/drive-letter paths, symbolic links, duplicate/conflicting paths, and excessive compression ratios (ZIP bombs).
+- Configurable limits in `.env`: `MAX_ZIP_UPLOAD_SIZE_MB` (default `50`), `MAX_ZIP_ENTRIES` (default `5000`), `MAX_ZIP_EXTRACTED_SIZE_MB` (default `250`), `MAX_ZIP_COMPRESSION_RATIO` (default `100.0`), and `ZIP_INGESTION_WORKSPACE_DIR`.
+
 ## Local Installation & Startup
 
 ### 1. Backend (FastAPI)
