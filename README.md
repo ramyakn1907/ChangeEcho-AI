@@ -131,6 +131,35 @@ ChangeEcho AI evaluates the reliability of supporting evidence separately from i
 - `GET /api/v1/analyses/{analysis_id}/risk/statistics`
 - `GET /api/v1/analyses/{analysis_id}/risk/{finding_id}`
 
+### Analysis Orchestration Engine
+
+The centralized orchestration engine coordinates all 7 deterministic pipeline stages in sequence using FastAPI `BackgroundTasks` with isolated per-task SQLAlchemy sessions:
+
+1. `validate_readiness`
+2. `diff_analysis`
+3. `dependency_graph`
+4. `impact_analysis`
+5. `evidence_assessment`
+6. `risk_analysis`
+7. `generate_report`
+
+**Orchestration Endpoints:**
+- `POST /api/v1/repositories/{repository_id}/run-analysis` (`202 Accepted`) — Starts the pipeline.
+- `GET /api/v1/analyses/{analysis_id}/status` — Returns overall status (`pending`, `running`, `completed`, `partially_completed`, `failed`), current stage, progress percentage, stage breakdown, and warnings.
+- `GET /api/v1/analyses/{analysis_id}/complete` — Returns consolidated diff, graph, impact, evidence, risk, and persisted `AnalysisReport` data.
+- `POST /api/v1/analyses/{analysis_id}/retry` (`202 Accepted`) — Resumes a `failed` or `partially_completed` analysis from its first incomplete stage while preserving already-completed stages.
+
+```bash
+curl -X POST http://localhost:8000/api/v1/repositories/2/run-analysis \
+  -H "Content-Type: application/json" \
+  -d '{"baseline_repository_id": 1}'
+```
+
+**Failure & retry behavior:**
+- Concurrent runs on the same repository or active analysis are rejected with `409 Conflict`.
+- If a stage fails after earlier analysis stages completed, the pipeline is marked `partially_completed` and preserves completed results; otherwise it is marked `failed`.
+- Execution runs in-process via FastAPI `BackgroundTasks` (no Celery/Redis required for initial deployment); long-running tasks do not survive server restarts.
+
 ## Local Installation & Startup
 
 ### 1. Backend (FastAPI)

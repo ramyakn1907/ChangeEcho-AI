@@ -72,6 +72,10 @@ def _ensure_sqlite_schema_updates() -> None:
     _ensure_sqlite_table_columns(
         "analyses",
         {
+            "current_stage": "VARCHAR(64)",
+            "progress_percentage": "FLOAT NOT NULL DEFAULT 0.0",
+            "retry_count": "INTEGER NOT NULL DEFAULT 0",
+            "pipeline_state_json": "JSON",
             "diff_metadata": "JSON",
         },
     )

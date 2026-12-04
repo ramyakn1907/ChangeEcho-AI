@@ -34,6 +34,7 @@ class AnalysisStatus(str, enum.Enum):
     PENDING = "pending"
     RUNNING = "running"
     COMPLETED = "completed"
+    PARTIALLY_COMPLETED = "partially_completed"
     FAILED = "failed"
 
 
@@ -124,6 +125,10 @@ class Analysis(TimestampMixin, Base):
     target_commit: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    current_stage: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    progress_percentage: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    pipeline_state_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     diff_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
     repository: Mapped["Repository"] = relationship(back_populates="analyses")
@@ -400,6 +405,10 @@ class TestExecution(Base):
     execution_status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
     started_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    current_stage: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    progress_percentage: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    pipeline_state_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     diff_metadata: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
