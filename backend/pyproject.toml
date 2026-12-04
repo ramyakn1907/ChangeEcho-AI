@@ -1,0 +1,9 @@
+[project]
+name = "changeecho-ai-backend"
+version = "0.1.0"
+description = "Backend API and analysis engine for ChangeEcho AI"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
