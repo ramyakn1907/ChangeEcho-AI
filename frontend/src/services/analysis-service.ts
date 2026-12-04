@@ -1,22 +1,40 @@
 import { apiClient } from './api-client';
-import type { ChangedFile, HealthStatus, SandboxHealthStatus } from '../types/models';
+import type {
+  AnalyzeChangesRequest,
+  CompleteAnalysisResponse,
+  DiffAnalysisResponse,
+  DiffStatistics,
+  FileChange,
+  HealthStatus,
+  PipelineStatusResponse,
+  SandboxHealthStatus,
+} from '../types/models';
 
 export const analysisService = {
   getHealth: () => apiClient.get<HealthStatus>('/api/v1/health'),
 
   getSandboxHealth: () => apiClient.get<SandboxHealthStatus>('/api/v1/health/sandbox'),
 
-  analyzeChanges: (repositoryId: number, baselineRepositoryId?: number) =>
-    apiClient.post<{ analysis_id: number; status: string }>(
+  analyzeChanges: (repositoryId: number, payload: AnalyzeChangesRequest = {}) =>
+    apiClient.post<DiffAnalysisResponse>(
       `/api/v1/repositories/${repositoryId}/analyze-changes`,
-      baselineRepositoryId ? { baseline_repository_id: baselineRepositoryId } : {},
+      payload,
     ),
+
+  getChanges: (analysisId: number) =>
+    apiClient.get<DiffAnalysisResponse>(`/api/v1/analyses/${analysisId}/changes`),
 
   getDiff: (analysisId: number) =>
-    apiClient.get<{ analysis_id: number; files: ChangedFile[] }>(
-      `/api/v1/analyses/${analysisId}/diff`,
-    ),
+    apiClient.get<FileChange[]>(`/api/v1/analyses/${analysisId}/diff`),
 
-  getOrchestrationStatus: (analysisId: number) =>
-    apiClient.get<Record<string, unknown>>(`/api/v1/analyses/${analysisId}/orchestration`),
+  getStatistics: (analysisId: number) =>
+    apiClient.get<DiffStatistics>(`/api/v1/analyses/${analysisId}/statistics`),
+
+  getStatus: (analysisId: number) =>
+    apiClient.get<PipelineStatusResponse>(`/api/v1/analyses/${analysisId}/status`),
+
+  getComplete: (analysisId: number, limit = 100, offset = 0) =>
+    apiClient.get<CompleteAnalysisResponse>(
+      `/api/v1/analyses/${analysisId}/complete?limit=${limit}&offset=${offset}`,
+    ),
 };

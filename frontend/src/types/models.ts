@@ -122,6 +122,125 @@ export interface Analysis {
   updated_at: string;
 }
 
+export type FileChangeType = 'added' | 'modified' | 'deleted' | 'renamed' | 'unchanged' | string;
+
+export interface AnalyzeChangesRequest {
+  base_commit?: string | null;
+  target_commit?: string;
+  baseline_repository_id?: number | null;
+  include_unchanged?: boolean;
+}
+
+export interface LineRange {
+  start: number;
+  end: number;
+}
+
+export interface ChangedLineDetails {
+  added_lines: number[];
+  deleted_lines: number[];
+  modified_line_ranges: LineRange[];
+  context_ranges: LineRange[];
+  total_additions: number;
+  total_deletions: number;
+}
+
+export interface ChangedSymbol {
+  id?: number | null;
+  symbol_name: string;
+  qualified_name: string;
+  symbol_type: string;
+  symbol_change_type: string;
+  old_start_line?: number | null;
+  old_end_line?: number | null;
+  start_line?: number | null;
+  end_line?: number | null;
+  signature_changed: boolean;
+  old_signature?: string | null;
+  new_signature?: string | null;
+}
+
+export interface DiffWarning {
+  file_path: string;
+  message: string;
+}
+
+export interface FileChange {
+  file_path: string;
+  previous_file_path?: string | null;
+  change_type: FileChangeType;
+  language?: string | null;
+  added_lines: number;
+  deleted_lines: number;
+  unified_diff: string;
+  changed_lines: ChangedLineDetails;
+  symbols: ChangedSymbol[];
+  warnings: DiffWarning[];
+}
+
+export interface DiffStatistics {
+  total_files: number;
+  added_files: number;
+  modified_files: number;
+  deleted_files: number;
+  renamed_files: number;
+  unchanged_files: number;
+  total_additions: number;
+  total_deletions: number;
+  total_symbol_changes: number;
+  languages: string[];
+}
+
+export interface DiffAnalysisResponse {
+  analysis_id: number;
+  repository_id: number;
+  status: AnalysisStatus;
+  base_commit?: string | null;
+  target_commit?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  statistics: DiffStatistics;
+  files: FileChange[];
+  warnings: DiffWarning[];
+}
+
+export interface StageExecution {
+  stage_name: string;
+  status: string;
+  started_at?: string | null;
+  completed_at?: string | null;
+  duration_seconds?: number | null;
+  error?: string | null;
+}
+
+export interface PipelineStatusResponse {
+  analysis_id: number;
+  repository_id: number;
+  status: AnalysisStatus;
+  current_stage?: string | null;
+  progress_percentage: number;
+  retry_count: number;
+  completed_stages: string[];
+  pending_stages: string[];
+  failed_stages: string[];
+  skipped_stages: string[];
+  stages: StageExecution[];
+  warnings: Array<Record<string, unknown>>;
+  started_at?: string | null;
+  completed_at?: string | null;
+}
+
+export interface CompleteAnalysisResponse {
+  analysis_id: number;
+  repository_id: number;
+  status: AnalysisStatus;
+  progress_percentage: number;
+  change_statistics: DiffStatistics;
+  changed_files: FileChange[];
+  total_changed_files: number;
+  warnings: Array<Record<string, unknown>>;
+}
+
 export interface ChangedFile {
   id: number;
   file_path: string;

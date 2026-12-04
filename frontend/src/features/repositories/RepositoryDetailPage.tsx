@@ -12,9 +12,9 @@ import {
   SkeletonLoader,
 } from '../../components/feedback/FeedbackStates';
 import { ToastNotification, type ToastMessage } from '../../components/feedback/ToastNotification';
-import { analysisService } from '../../services/analysis-service';
 import { repositoryService } from '../../services/repository-service';
 import type { DiscoveredFile, GitHubMetadata, Repository } from '../../types/models';
+import { AnalyzeChangesDialog } from '../analysis/AnalyzeChangesDialog';
 import { RepositoryFileBrowser } from './RepositoryFileBrowser';
 
 type DetailTab = 'overview' | 'files' | 'analyses';
@@ -29,7 +29,7 @@ export const RepositoryDetailPage: React.FC = () => {
   const [filesError, setFilesError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [ingesting, setIngesting] = useState(false);
-  const [analyzing, setAnalyzing] = useState(false);
+  const [analyzeDialogOpen, setAnalyzeDialogOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -101,22 +101,6 @@ export const RepositoryDetailPage: React.FC = () => {
     }
   };
 
-  const handleAnalyzeChanges = async () => {
-    if (!repo || analyzing) return;
-    setAnalyzing(true);
-    try {
-      const res = await analysisService.analyzeChanges(repo.id);
-      navigate(`/analysis/${res.analysis_id}`);
-    } catch (err) {
-      setToast({
-        type: 'error',
-        message: err instanceof Error ? err.message : 'Unable to start change analysis.',
-      });
-    } finally {
-      setAnalyzing(false);
-    }
-  };
-
   const handleDelete = async () => {
     if (!repo) return;
     setConfirmDelete(false);
@@ -155,11 +139,11 @@ export const RepositoryDetailPage: React.FC = () => {
               )}
               <Button
                 variant="secondary"
-                disabled={analyzing || repo.ingestion_status !== 'completed'}
-                onClick={() => void handleAnalyzeChanges()}
+                disabled={repo.ingestion_status !== 'completed'}
+                onClick={() => setAnalyzeDialogOpen(true)}
               >
                 <Sparkles className="h-3.5 w-3.5" />
-                {analyzing ? 'Analyzing...' : 'Analyze Changes'}
+                Analyze Changes
               </Button>
               <Button variant="danger" onClick={() => setConfirmDelete(true)}>
                 <Trash2 className="h-3.5 w-3.5" />
@@ -277,6 +261,16 @@ export const RepositoryDetailPage: React.FC = () => {
         confirmLabel="Delete Repository"
         onCancel={() => setConfirmDelete(false)}
         onConfirm={() => void handleDelete()}
+      />
+
+      <AnalyzeChangesDialog
+        open={analyzeDialogOpen}
+        repository={repo}
+        onClose={() => setAnalyzeDialogOpen(false)}
+        onSuccess={(response) => {
+          setAnalyzeDialogOpen(false);
+          navigate(`/analysis/${response.analysis_id}`);
+        }}
       />
     </div>
   );

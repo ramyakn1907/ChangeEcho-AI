@@ -25,12 +25,9 @@ const ScopedPlaceholder: React.FC<{ title: string; description: string }> = ({
   );
 };
 
-export const AnalysisOverviewPage: React.FC = () => (
-  <ScopedPlaceholder
-    title="Analysis Overview"
-    description="Summary of diff changes, dependency graph, impact findings, and agent runs."
-  />
-);
+import { AnalysisDetailPage } from './AnalysisDetailPage';
+
+export const AnalysisOverviewPage: React.FC = () => <AnalysisDetailPage section="overview" />;
 
 export const DependencyGraphPage: React.FC = () => (
   <ScopedPlaceholder
