@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.v1.analyses import router as analyses_router
+from app.api.v1.graph import router as graph_router
 from app.api.v1.health import router as health_router
 from app.api.v1.ingestion import router as ingestion_router
 from app.api.v1.repositories import router as repositories_router
@@ -12,3 +13,4 @@ api_router.include_router(health_router, tags=["health"])
 api_router.include_router(repositories_router, prefix="/repositories", tags=["repositories"])
 api_router.include_router(ingestion_router, prefix="/repositories", tags=["ingestion"])
 api_router.include_router(analyses_router, tags=["analyses"])
+api_router.include_router(graph_router, tags=["graph"])

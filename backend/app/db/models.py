@@ -269,6 +269,7 @@ class GraphEdge(Base):
         index=True,
     )
     relationship_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    metadata_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
     analysis: Mapped["Analysis"] = relationship(back_populates="graph_edges")
     source_node: Mapped["GraphNode"] = relationship(

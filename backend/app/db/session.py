@@ -97,6 +97,12 @@ def _ensure_sqlite_schema_updates() -> None:
             "metadata_json": "JSON",
         },
     )
+    _ensure_sqlite_table_columns(
+        "graph_edges",
+        {
+            "metadata_json": "JSON",
+        },
+    )
 
 
 def init_db() -> None:

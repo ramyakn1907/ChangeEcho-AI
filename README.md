@@ -71,6 +71,28 @@ curl -X POST http://localhost:8000/api/v1/repositories/2/analyze-changes \
 - AST symbol-level diffing currently supports Python (`.py`) files only; other languages receive file/line-level diffs and a non-fatal unsupported-language note.
 - GitHub shallow clones (`--depth 1`) only contain the latest commit unless a deeper history is available.
 
+### Code Dependency Graph Engine
+
+ChangeEcho AI builds a directed dependency graph (`networkx.MultiDiGraph`) over repository snapshots and persists nodes and edges per analysis:
+- **Node types:** `Repository`, `File`, `Module`, `Class`, `Function`, `Method`, `Import`, `Symbol`.
+- **Edge relationships:** `CONTAINS`, `IMPORTS`, `CALLS`, `INHERITS`, `REFERENCES`, `DEFINES` (each tracking `resolution_status`: `resolved`, `external`, or `unresolved`).
+- **Circular dependency detection:** Identifies non-trivial strongly connected import cycles (`cycle_length > 1`).
+- **Traversal & metrics:** Supports direct/transitive dependencies and dependents, depth bounds, relationship-type filtering, graph density, and connected component counts.
+
+**Graph Endpoints:**
+- `POST /api/v1/analyses/{analysis_id}/build-graph`
+- `GET /api/v1/analyses/{analysis_id}/graph`
+- `GET /api/v1/analyses/{analysis_id}/graph/statistics`
+- `GET /api/v1/analyses/{analysis_id}/graph/cycles`
+- `GET /api/v1/analyses/{analysis_id}/graph/nodes/{node_id}`
+- `GET /api/v1/analyses/{analysis_id}/graph/nodes/{node_id}/dependencies`
+- `GET /api/v1/analyses/{analysis_id}/graph/nodes/{node_id}/dependents`
+
+**Language support & limitations:**
+- **Python:** Full AST extraction (modules, classes, inheritance, functions/async functions, methods, nested functions, imports, calls, and references). Unresolved dynamic calls are preserved honestly as `unresolved` nodes/edges.
+- **JavaScript/TypeScript:** File/module nodes and basic `import`/`require` extraction with an advisory warning.
+- **Other languages:** File/module nodes with an unsupported-language warning.
+
 ## Local Installation & Startup
 
 ### 1. Backend (FastAPI)
