@@ -176,6 +176,16 @@ def _ensure_sqlite_schema_updates() -> None:
             "code_identifier": "VARCHAR(64)",
         },
     )
+    _ensure_sqlite_table_columns(
+        "analysis_reports",
+        {
+            "execution_id": "INTEGER REFERENCES test_executions(id) ON DELETE SET NULL",
+            "agent_execution_id": "INTEGER REFERENCES agent_executions(id) ON DELETE SET NULL",
+            "report_type": "VARCHAR(32) NOT NULL DEFAULT 'analysis'",
+            "analysis_mode": "VARCHAR(32) NOT NULL DEFAULT 'deterministic_fallback'",
+            "human_review_required": "BOOLEAN NOT NULL DEFAULT 1",
+        },
+    )
 
 
 def init_db() -> None:

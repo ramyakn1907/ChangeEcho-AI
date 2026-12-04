@@ -4,6 +4,7 @@ from fastapi import APIRouter
 
 from app.api.v1.agents import router as agents_router
 from app.api.v1.analyses import router as analyses_router
+from app.api.v1.execution_analysis import router as execution_analysis_router
 from app.api.v1.graph import router as graph_router
 from app.api.v1.health import router as health_router
 from app.api.v1.impact import router as impact_router
@@ -24,3 +25,4 @@ api_router.include_router(risk_router, tags=["risk"])
 api_router.include_router(orchestration_router, tags=["orchestration"])
 api_router.include_router(agents_router, tags=["agents"])
 api_router.include_router(test_execution_router, tags=["test-execution"])
+api_router.include_router(execution_analysis_router, tags=["execution-analysis"])

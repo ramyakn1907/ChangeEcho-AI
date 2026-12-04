@@ -296,6 +296,27 @@ ChangeEcho AI integrates a restricted Docker-based execution runner (`app/sandbo
   - API authentication/authorization is not yet implemented; production deployments should place these endpoints behind authenticated access controls.
   - Automated unit tests use mocked Docker clients and do not require a running Docker daemon.
 
+## Execution Results Analysis & Intelligent Test Reporting Agent (`execution_results`)
+
+The final agent in the ChangeEcho AI pipeline (`execution_results`, version `1.0.0`) interprets persisted Docker sandbox execution records, classifies failures, correlates them with changed components and dependency impact findings, and generates evidence-grounded reports (`AnalysisReport` with `report_type="execution_analysis"`).
+
+- **Supported Failure Categories:** `ASSERTION_FAILURE`, `IMPORT_ERROR`, `FIXTURE_ERROR`, `SETUP_ERROR`, `TEARDOWN_ERROR`, `TIMEOUT`, `ENVIRONMENT_ERROR`, `DEPENDENCY_ERROR`, `SYNTAX_ERROR`, `COLLECTION_ERROR`, `UNKNOWN`.
+- **Change Correlation & Confidence Model:**
+  - Matches failure context and generated test artifacts against `ChangedFile`, `ChangedSymbol`, `ImpactFinding` dependency paths, and `RiskFinding`.
+  - Assigns confidence levels (`HIGH`, `MEDIUM`, `LOW`, `INSUFFICIENT`) grounded in direct or dependency evidence — correlation is never presented as confirmed causality.
+- **Evidence & Human Review Policy:**
+  - Distinguishes `confirmed_execution_fact`, `direct_code_evidence`, `dependency_association`, `inferred_hypothesis`, and `insufficient_evidence`.
+  - Every `RootCauseHypothesis` carries `confirmed_root_cause=False` and `human_review_required=True`.
+- **Deterministic Fallback:** When the LLM provider is unavailable, times out, returns malformed JSON, or references ungrounded files/failure IDs/hypothesis IDs, the agent falls back to `deterministic_fallback` without altering raw execution logs.
+- **API Endpoints:**
+  - `POST /api/v1/test-executions/{execution_id}/analyze` — Run `execution_results` analysis and persist an `ExecutionReport`.
+  - `GET /api/v1/test-executions/{execution_id}/analysis` — Retrieve the latest `ExecutionReport` for an execution.
+  - `GET /api/v1/analyses/{analysis_id}/execution-reports` — List paginated execution reports for an analysis.
+  - `GET /api/v1/execution-reports/{report_id}` — Retrieve a complete report.
+  - `GET /api/v1/execution-reports/{report_id}/failures` — Retrieve failure analyses and classifications.
+  - `GET /api/v1/execution-reports/{report_id}/recommendations` — Retrieve actionable recommendations.
+- **Known Limitations:** Root cause hypotheses are inferred from available logs and static change/impact evidence; truncated or unparsed pytest output marks `parsing_uncertain=true` and requires manual log inspection.
+
 ### Dependency & Impact Reasoning Agent
 
 The `dependency_impact` agent (`v1.0.0`) traces direct and transitive downstream dependents over the persisted NetworkX dependency graph, computes deduplicated blast-radius metrics, and prioritizes exposed components:
@@ -409,6 +430,27 @@ ChangeEcho AI integrates a restricted Docker-based execution runner (`app/sandbo
   - Actual isolation depends on the Docker daemon, host kernel, image trustworthiness, and deployment configuration. Docker alone is not an absolute security boundary.
   - API authentication/authorization is not yet implemented; production deployments should place these endpoints behind authenticated access controls.
   - Automated unit tests use mocked Docker clients and do not require a running Docker daemon.
+
+## Execution Results Analysis & Intelligent Test Reporting Agent (`execution_results`)
+
+The final agent in the ChangeEcho AI pipeline (`execution_results`, version `1.0.0`) interprets persisted Docker sandbox execution records, classifies failures, correlates them with changed components and dependency impact findings, and generates evidence-grounded reports (`AnalysisReport` with `report_type="execution_analysis"`).
+
+- **Supported Failure Categories:** `ASSERTION_FAILURE`, `IMPORT_ERROR`, `FIXTURE_ERROR`, `SETUP_ERROR`, `TEARDOWN_ERROR`, `TIMEOUT`, `ENVIRONMENT_ERROR`, `DEPENDENCY_ERROR`, `SYNTAX_ERROR`, `COLLECTION_ERROR`, `UNKNOWN`.
+- **Change Correlation & Confidence Model:**
+  - Matches failure context and generated test artifacts against `ChangedFile`, `ChangedSymbol`, `ImpactFinding` dependency paths, and `RiskFinding`.
+  - Assigns confidence levels (`HIGH`, `MEDIUM`, `LOW`, `INSUFFICIENT`) grounded in direct or dependency evidence — correlation is never presented as confirmed causality.
+- **Evidence & Human Review Policy:**
+  - Distinguishes `confirmed_execution_fact`, `direct_code_evidence`, `dependency_association`, `inferred_hypothesis`, and `insufficient_evidence`.
+  - Every `RootCauseHypothesis` carries `confirmed_root_cause=False` and `human_review_required=True`.
+- **Deterministic Fallback:** When the LLM provider is unavailable, times out, returns malformed JSON, or references ungrounded files/failure IDs/hypothesis IDs, the agent falls back to `deterministic_fallback` without altering raw execution logs.
+- **API Endpoints:**
+  - `POST /api/v1/test-executions/{execution_id}/analyze` — Run `execution_results` analysis and persist an `ExecutionReport`.
+  - `GET /api/v1/test-executions/{execution_id}/analysis` — Retrieve the latest `ExecutionReport` for an execution.
+  - `GET /api/v1/analyses/{analysis_id}/execution-reports` — List paginated execution reports for an analysis.
+  - `GET /api/v1/execution-reports/{report_id}` — Retrieve a complete report.
+  - `GET /api/v1/execution-reports/{report_id}/failures` — Retrieve failure analyses and classifications.
+  - `GET /api/v1/execution-reports/{report_id}/recommendations` — Retrieve actionable recommendations.
+- **Known Limitations:** Root cause hypotheses are inferred from available logs and static change/impact evidence; truncated or unparsed pytest output marks `parsing_uncertain=true` and requires manual log inspection.
 
 ## Local Installation & Startup
 

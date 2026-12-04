@@ -13,6 +13,7 @@ from app.agents.base import BaseAgent
 from app.agents.change_understanding_agent import ChangeUnderstandingAgent
 from app.agents.context import AnalysisContext
 from app.agents.dependency_impact_agent import DependencyImpactAgent
+from app.agents.execution_results_agent import ExecutionResultsAgent
 from app.agents.orchestrator import AgentOrchestrator
 from app.agents.registry import AgentRegistry, default_agent_registry
 from app.agents.risk_assessment_agent import RiskAssessmentAgent
@@ -31,6 +32,7 @@ from app.agents.schemas import (
 from app.db.models import (
     AgentExecution,
     Analysis,
+    AnalysisReport,
     ChangedFile,
     ChangedSymbol,
     EvidenceRecord,
@@ -38,6 +40,8 @@ from app.db.models import (
     GraphNode,
     ImpactFinding,
     Repository,
+    TestExecution,
+    TestResult,
     TestSuggestion,
 )
 from app.services.graph_service import (
@@ -113,6 +117,7 @@ def register_builtin_agents(registry: AgentRegistry = default_agent_registry) ->
         TestStrategyAgent,
         TestCaseGenerationAgent,
         TestCodeGenerationAgent,
+        ExecutionResultsAgent,
     ):
         try:
             registry.get(agent_cls.agent_name)
@@ -274,6 +279,73 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
     ts_out = _latest_agent_output("test_strategy")
     tcg_out = _latest_agent_output("test_case_generation")
 
+    exec_rows = list(
+        db.execute(select(TestExecution).where(TestExecution.analysis_id == analysis.id))
+        .scalars()
+        .all()
+    )
+    serialized_execs: list[dict[str, Any]] = []
+    results_by_exec: dict[str, list[dict[str, Any]]] = {}
+    for ex in exec_rows:
+        serialized_execs.append(
+            {
+                "id": ex.id,
+                "analysis_id": ex.analysis_id,
+                "execution_status": ex.execution_status,
+                "started_at": ex.started_at.isoformat() if ex.started_at else None,
+                "completed_at": ex.completed_at.isoformat() if ex.completed_at else None,
+                "selected_code_ids_json": ex.selected_code_ids_json,
+                "timeout_seconds": ex.timeout_seconds,
+                "execution_summary_json": ex.execution_summary_json,
+                "error_details": ex.error_details,
+                "exit_code": ex.exit_code,
+                "stdout": ex.stdout,
+                "stderr": ex.stderr,
+                "output_truncated": ex.output_truncated,
+                "timed_out": ex.timed_out,
+            }
+        )
+        tr_rows = list(
+            db.execute(select(TestResult).where(TestResult.execution_id == ex.id))
+            .scalars()
+            .all()
+        )
+        results_by_exec[str(ex.id)] = [
+            {
+                "id": r.id,
+                "test_name": r.test_name,
+                "status": r.status,
+                "output": r.output,
+                "error_message": r.error_message,
+                "sanitized_traceback": r.sanitized_traceback,
+                "code_identifier": r.code_identifier,
+                "duration": r.duration,
+            }
+            for r in tr_rows
+        ]
+
+    gen_code_rows = list(
+        db.execute(
+            select(GeneratedTestCodeRecord).where(GeneratedTestCodeRecord.analysis_id == analysis.id)
+        )
+        .scalars()
+        .all()
+    )
+    serialized_gen_codes = [
+        {
+            "analysis_id": g.analysis_id,
+            "code_identifier": g.code_identifier,
+            "test_case_id": g.test_case_id,
+            "file_name": g.file_name,
+            "source_code": g.source_code,
+            "generation_status": g.generation_status,
+            "generation_mode": g.generation_mode,
+            "human_review_required": g.human_review_required,
+            "metadata_json": g.metadata_json,
+        }
+        for g in gen_code_rows
+    ]
+
     return AnalysisContext(
         analysis_id=analysis.id,
         repository_id=analysis.repository_id,
@@ -297,6 +369,9 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
             "latest_risk_assessment_output": ra_out,
             "latest_test_strategy_output": ts_out,
             "latest_test_case_generation_output": tcg_out,
+            "test_executions": serialized_execs,
+            "test_results_by_execution": results_by_exec,
+            "generated_test_codes": serialized_gen_codes,
         },
     )
 
@@ -397,6 +472,26 @@ async def execute_agents_for_analysis(
                             metadata_json=art,
                         )
                     )
+            elif res.agent_name == "execution_results" and res.status == AgentStatus.SUCCESS:
+                qs = res.structured_output.get("quality_summary") or {}
+                exec_id = qs.get("execution_id")
+                db.add(
+                    AnalysisReport(
+                        analysis_id=analysis_id,
+                        execution_id=int(exec_id) if exec_id is not None else None,
+                        agent_execution_id=exec_row.id,
+                        report_type="execution_analysis",
+                        analysis_mode=str(
+                            res.structured_output.get("analysis_mode") or "deterministic_fallback"
+                        )[:32],
+                        human_review_required=bool(
+                            res.structured_output.get("human_review_required", True)
+                        ),
+                        summary=str(res.structured_output.get("executive_summary") or res.summary),
+                        risk_score=0.0,
+                        report_json=res.structured_output,
+                    )
+                )
         db.commit()
         return summary
     finally:

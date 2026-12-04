@@ -488,6 +488,19 @@ class AnalysisReport(Base):
         nullable=False,
         index=True,
     )
+    execution_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("test_executions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    agent_execution_id: Mapped[Optional[int]] = mapped_column(
+        ForeignKey("agent_executions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    report_type: Mapped[str] = mapped_column(String(32), nullable=False, default="analysis")
+    analysis_mode: Mapped[str] = mapped_column(String(32), nullable=False, default="deterministic_fallback")
+    human_review_required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     summary: Mapped[str] = mapped_column(Text, nullable=False)
     risk_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     report_json: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
