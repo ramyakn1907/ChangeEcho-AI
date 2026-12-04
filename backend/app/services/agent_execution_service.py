@@ -6,7 +6,7 @@ import threading
 from datetime import datetime, timezone
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.agents.base import BaseAgent
@@ -16,6 +16,7 @@ from app.agents.dependency_impact_agent import DependencyImpactAgent
 from app.agents.orchestrator import AgentOrchestrator
 from app.agents.registry import AgentRegistry, default_agent_registry
 from app.agents.risk_assessment_agent import RiskAssessmentAgent
+from app.agents.test_case_generation_agent import TestCaseGenerationAgent
 from app.agents.test_strategy_agent import TestStrategyAgent
 from app.agents.schemas import (
     AgentExecutionConfig,
@@ -35,6 +36,7 @@ from app.db.models import (
     GraphNode,
     ImpactFinding,
     Repository,
+    TestSuggestion,
 )
 from app.services.graph_service import (
     calculate_graph_statistics,
@@ -107,6 +109,7 @@ def register_builtin_agents(registry: AgentRegistry = default_agent_registry) ->
         DependencyImpactAgent,
         RiskAssessmentAgent,
         TestStrategyAgent,
+        TestCaseGenerationAgent,
     ):
         try:
             registry.get(agent_cls.agent_name)
@@ -249,37 +252,23 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
         for ev in evidence_rows
     ]
 
-    latest_cu = db.execute(
-        select(AgentExecution)
-        .where(
-            AgentExecution.analysis_id == analysis.id,
-            AgentExecution.agent_name == "change_understanding",
-            AgentExecution.execution_status == AgentStatus.SUCCESS.value,
-        )
-        .order_by(AgentExecution.id.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    cu_summary = (
-        (latest_cu.structured_output or {}).get("executive_summary")
-        if latest_cu is not None
-        else None
-    )
+    def _latest_agent_output(agent_name: str) -> dict[str, Any] | None:
+        row = db.execute(
+            select(AgentExecution)
+            .where(
+                AgentExecution.analysis_id == analysis.id,
+                AgentExecution.agent_name == agent_name,
+                AgentExecution.execution_status == AgentStatus.SUCCESS.value,
+            )
+            .order_by(AgentExecution.id.desc())
+            .limit(1)
+        ).scalar_one_or_none()
+        return dict(row.structured_output) if row is not None and row.structured_output else None
 
-    latest_di = db.execute(
-        select(AgentExecution)
-        .where(
-            AgentExecution.analysis_id == analysis.id,
-            AgentExecution.agent_name == "dependency_impact",
-            AgentExecution.execution_status == AgentStatus.SUCCESS.value,
-        )
-        .order_by(AgentExecution.id.desc())
-        .limit(1)
-    ).scalar_one_or_none()
-    di_summary = (
-        (latest_di.structured_output or {}).get("executive_summary")
-        if latest_di is not None
-        else None
-    )
+    cu_out = _latest_agent_output("change_understanding")
+    di_out = _latest_agent_output("dependency_impact")
+    ra_out = _latest_agent_output("risk_assessment")
+    ts_out = _latest_agent_output("test_strategy")
 
     return AnalysisContext(
         analysis_id=analysis.id,
@@ -297,8 +286,12 @@ def build_analysis_context(db: Session, analysis_id: int) -> AnalysisContext:
             "analysis_status": analysis.status.value,
             "graph_nodes": graph_nodes_serialized,
             "graph_edges": graph_edges_serialized,
-            "latest_change_understanding_summary": cu_summary,
-            "latest_dependency_impact_summary": di_summary,
+            "latest_change_understanding_summary": (cu_out or {}).get("executive_summary"),
+            "latest_change_understanding_output": cu_out,
+            "latest_dependency_impact_summary": (di_out or {}).get("executive_summary"),
+            "latest_dependency_impact_output": di_out,
+            "latest_risk_assessment_output": ra_out,
+            "latest_test_strategy_output": ts_out,
         },
     )
 
@@ -346,6 +339,28 @@ async def execute_agents_for_analysis(
                     completed_at=completed_at,
                 )
             )
+            if res.agent_name == "test_case_generation" and res.status == AgentStatus.SUCCESS:
+                db.execute(
+                    delete(TestSuggestion).where(
+                        TestSuggestion.analysis_id == analysis_id,
+                        TestSuggestion.source_agent == "test_case_generation",
+                    )
+                )
+                for tc in res.structured_output.get("test_cases", []):
+                    db.add(
+                        TestSuggestion(
+                            analysis_id=analysis_id,
+                            test_name=str(tc.get("title") or tc.get("test_case_id"))[:255],
+                            test_type=str(tc.get("test_type") or "UNIT")[:64],
+                            description=str(tc.get("description") or ""),
+                            priority=str(tc.get("priority") or "MEDIUM")[:32],
+                            status=str(tc.get("status") or "validated")[:32],
+                            generated_test_code=None,
+                            case_identifier=str(tc.get("test_case_id") or "")[:64],
+                            source_agent="test_case_generation",
+                            metadata_json=tc,
+                        )
+                    )
         db.commit()
         return summary
     finally:

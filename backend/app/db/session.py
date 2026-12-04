@@ -136,6 +136,14 @@ def _ensure_sqlite_schema_updates() -> None:
             "metadata_json": "JSON",
         },
     )
+    _ensure_sqlite_table_columns(
+        "test_suggestions",
+        {
+            "case_identifier": "VARCHAR(64)",
+            "source_agent": "VARCHAR(64)",
+            "metadata_json": "JSON",
+        },
+    )
 
 
 def init_db() -> None:

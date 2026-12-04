@@ -31,6 +31,11 @@ from app.schemas.risk_assessment import (
     RiskCategory,
     RiskConfidence,
 )
+from app.schemas.test_case_generation import (
+    GeneratedTestCasesRetrievalResponse,
+    TestCaseCategory,
+    TestCaseGenerationOutput,
+)
 from app.schemas.test_strategy import (
     CoverageGapStatus,
     TestPriority,
@@ -434,4 +439,79 @@ def get_test_strategy_endpoint(
         filtered_recommendations=len(filtered_recs),
         recommendations=filtered_recs[offset : offset + limit],
         coverage_gaps=filtered_gaps,
+    )
+
+
+@router.get(
+    "/analyses/{analysis_id}/generated-test-cases",
+    response_model=GeneratedTestCasesRetrievalResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Get latest generated test cases for an analysis",
+    responses={
+        404: {"description": "Analysis not found or no successful Test Case Generation result exists."},
+    },
+)
+def get_generated_test_cases_endpoint(
+    analysis_id: int,
+    test_category: TestCaseCategory | None = Query(default=None, description="Filter by test category."),
+    priority: TestPriority | None = Query(default=None, description="Filter by test priority."),
+    human_review_required: bool | None = Query(
+        default=None, description="Filter by human review requirement."
+    ),
+    generation_mode: str | None = Query(
+        default=None, description="Filter by generation mode (ai_assisted or deterministic_fallback)."
+    ),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+) -> GeneratedTestCasesRetrievalResponse:
+    """Return the latest successful Test Case Generation Agent output with filtering and pagination."""
+    if db.get(Analysis, analysis_id) is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Analysis with id {analysis_id} was not found.",
+        )
+
+    latest = db.execute(
+        select(AgentExecution)
+        .where(
+            AgentExecution.analysis_id == analysis_id,
+            AgentExecution.agent_name == "test_case_generation",
+            AgentExecution.execution_status == AgentStatus.SUCCESS.value,
+        )
+        .order_by(AgentExecution.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+
+    if latest is None or not latest.structured_output:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No successful test_case_generation result found for analysis {analysis_id}.",
+        )
+
+    full_output = TestCaseGenerationOutput.model_validate(latest.structured_output)
+    total_cases = len(full_output.test_cases)
+
+    filtered = full_output.test_cases
+    if test_category is not None:
+        filtered = [tc for tc in filtered if tc.test_category == test_category]
+    if priority is not None:
+        filtered = [tc for tc in filtered if tc.priority == priority]
+    if human_review_required is not None:
+        filtered = [tc for tc in filtered if tc.human_review_required == human_review_required]
+    if generation_mode is not None:
+        filtered = [tc for tc in filtered if tc.generation_mode == generation_mode]
+
+    return GeneratedTestCasesRetrievalResponse(
+        analysis_id=analysis_id,
+        agent_name=latest.agent_name,
+        agent_version=latest.agent_version,
+        execution_status=latest.execution_status,
+        model_used=latest.model_used,
+        confidence_score=latest.confidence_score,
+        generation_mode=full_output.generation_mode,
+        summary=full_output.summary,
+        total_test_cases=total_cases,
+        filtered_test_cases=len(filtered),
+        test_cases=filtered[offset : offset + limit],
     )

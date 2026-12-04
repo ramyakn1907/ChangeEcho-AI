@@ -222,6 +222,15 @@ The `test_strategy` agent (`v1.0.0`) converts changed files, symbols, dependency
 - **Coverage gap classifications:** `confirmed_coverage_gap`, `potential_coverage_gap`, `unknown_coverage_status`.
 - **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/test-strategy` (supports `priority`, `test_type`, `human_review_required`, `gap_status`, `limit`, and `offset`).
 
+### Test Case Generation Agent
+
+The `test_case_generation` agent (`v1.0.0`) converts Test Strategy recommendations into structured, reviewable test cases (without executing tests):
+- **Supported task types:** `test_case_generation`, `regression_test_case_generation`, `api_test_case_generation`, `integration_test_case_generation`.
+- **Supported categories:** `POSITIVE`, `NEGATIVE`, `BOUNDARY`, `REGRESSION`, `INTEGRATION`, `API`, `DATABASE`, `SECURITY`, `MANUAL_INVESTIGATION`.
+- **Quality validation & deduplication:** Validates every referenced file, symbol, recommendation ID, finding ID, and risk ID against `AnalysisContext`; consolidates duplicates while preserving all supporting references; flags incomplete cases for human review.
+- **Persistence:** Persists generated test cases into `test_suggestions` (`source_agent="test_case_generation"`) without overwriting manual suggestions or `TestExecution` results.
+- **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/generated-test-cases` (supports `test_category`, `priority`, `human_review_required`, `generation_mode`, `limit`, and `offset`).
+
 ### Dependency & Impact Reasoning Agent
 
 The `dependency_impact` agent (`v1.0.0`) traces direct and transitive downstream dependents over the persisted NetworkX dependency graph, computes deduplicated blast-radius metrics, and prioritizes exposed components:
@@ -261,6 +270,15 @@ The `test_strategy` agent (`v1.0.0`) converts changed files, symbols, dependency
 - **Prioritization formula (`0–100`):** `impact_score * 0.45 + risk_score * 0.30 + distance_weight + evidence_confidence * 0.15` (`CRITICAL >= 80`, `HIGH >= 60`, `MEDIUM >= 40`, `LOW < 40`).
 - **Coverage gap classifications:** `confirmed_coverage_gap`, `potential_coverage_gap`, `unknown_coverage_status`.
 - **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/test-strategy` (supports `priority`, `test_type`, `human_review_required`, `gap_status`, `limit`, and `offset`).
+
+### Test Case Generation Agent
+
+The `test_case_generation` agent (`v1.0.0`) converts Test Strategy recommendations into structured, reviewable test cases (without executing tests):
+- **Supported task types:** `test_case_generation`, `regression_test_case_generation`, `api_test_case_generation`, `integration_test_case_generation`.
+- **Supported categories:** `POSITIVE`, `NEGATIVE`, `BOUNDARY`, `REGRESSION`, `INTEGRATION`, `API`, `DATABASE`, `SECURITY`, `MANUAL_INVESTIGATION`.
+- **Quality validation & deduplication:** Validates every referenced file, symbol, recommendation ID, finding ID, and risk ID against `AnalysisContext`; consolidates duplicates while preserving all supporting references; flags incomplete cases for human review.
+- **Persistence:** Persists generated test cases into `test_suggestions` (`source_agent="test_case_generation"`) without overwriting manual suggestions or `TestExecution` results.
+- **Retrieval endpoint:** `GET /api/v1/analyses/{analysis_id}/generated-test-cases` (supports `test_category`, `priority`, `human_review_required`, `generation_mode`, `limit`, and `offset`).
 
 ## Local Installation & Startup
 

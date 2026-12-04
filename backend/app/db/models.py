@@ -390,6 +390,9 @@ class TestSuggestion(TimestampMixin, Base):
     priority: Mapped[str] = mapped_column(String(32), nullable=False, default="medium")
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="suggested")
     generated_test_code: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    case_identifier: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    source_agent: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    metadata_json: Mapped[Optional[dict[str, Any]]] = mapped_column(JSON, nullable=True)
 
     analysis: Mapped["Analysis"] = relationship(back_populates="test_suggestions")
 
