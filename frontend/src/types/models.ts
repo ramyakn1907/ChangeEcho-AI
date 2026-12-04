@@ -48,8 +48,63 @@ export interface Repository {
 export interface RepositoryListResponse {
   items: Repository[];
   total: number;
-  skip: number;
-  limit: number;
+  skip?: number;
+  limit?: number;
+}
+
+export interface DiscoveredFile {
+  relative_path: string;
+  extension: string;
+  language?: string | null;
+  size_bytes: number;
+}
+
+export interface GitHubMetadata {
+  repository_name: string;
+  owner: string;
+  remote_url: string;
+  default_branch: string;
+  commit_sha: string;
+  latest_commit_message: string;
+  latest_commit_timestamp: string;
+  commit_author: string;
+  branch_count: number;
+  file_count: number;
+}
+
+export interface ZipMetadata {
+  project_name: string;
+  detected_project_root: string;
+  total_file_count: number;
+  total_extracted_size_bytes: number;
+  extensions: string[];
+  languages: string[];
+  present_project_files: string[];
+}
+
+export interface RepositoryIngestionResponse {
+  repository_id: number;
+  ingestion_status: string;
+  last_ingested_at?: string | null;
+  metadata: GitHubMetadata;
+  discovered_files_count: number;
+}
+
+export interface RepositoryFilesResponse {
+  repository_id: number;
+  total: number;
+  files: DiscoveredFile[];
+}
+
+export interface ZipRepositoryIngestionResponse {
+  repository_id: number;
+  name: string;
+  source_type: string;
+  ingestion_status: string;
+  last_ingested_at?: string | null;
+  metadata: ZipMetadata;
+  discovered_files_count: number;
+  files: DiscoveredFile[];
 }
 
 export interface Analysis {

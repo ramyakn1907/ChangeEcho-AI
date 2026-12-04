@@ -140,4 +140,72 @@ export const apiClient = {
     apiRequest<T>(path, { ...options, method: 'DELETE' }),
   upload: <T>(path: string, formData: FormData, options?: RequestOptions) =>
     apiRequest<T>(path, { ...options, method: 'POST', body: formData, isMultipart: true }),
+  uploadWithProgress: <T>(
+    path: string,
+    formData: FormData,
+    onProgress?: (percent: number) => void,
+    signal?: AbortSignal,
+  ): Promise<T> => {
+    if (!onProgress || typeof XMLHttpRequest === 'undefined') {
+      return apiRequest<T>(path, { method: 'POST', body: formData, isMultipart: true, signal });
+    }
+    const baseUrl = getApiBaseUrl();
+    const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+    const url = `${baseUrl}${normalizedPath}`;
+    return new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', url);
+      xhr.setRequestHeader('Accept', 'application/json');
+
+      const onAbort = () => xhr.abort();
+      if (signal) {
+        if (signal.aborted) {
+          reject(normalizeApiError(new DOMException('Aborted', 'AbortError')));
+          return;
+        }
+        signal.addEventListener('abort', onAbort, { once: true });
+      }
+
+      xhr.upload.onprogress = (ev) => {
+        if (ev.lengthComputable && ev.total > 0) {
+          onProgress(Math.round((ev.loaded / ev.total) * 100));
+        }
+      };
+
+      xhr.onload = () => {
+        signal?.removeEventListener('abort', onAbort);
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(JSON.parse(xhr.responseText) as T);
+          } catch {
+            reject(new ApiClientError({ status: xhr.status, message: 'Invalid JSON response' }));
+          }
+        } else {
+          let message = `API request failed with status ${xhr.status}`;
+          let detail: unknown;
+          try {
+            const parsed = JSON.parse(xhr.responseText) as { detail?: unknown; message?: string };
+            detail = parsed.detail ?? parsed;
+            if (typeof parsed.detail === 'string') message = parsed.detail;
+            else if (typeof parsed.message === 'string') message = parsed.message;
+          } catch {
+            // ignore
+          }
+          reject(new ApiClientError({ status: xhr.status, message, detail }));
+        }
+      };
+
+      xhr.onerror = () => {
+        signal?.removeEventListener('abort', onAbort);
+        reject(normalizeApiError(new TypeError('Failed to fetch')));
+      };
+
+      xhr.onabort = () => {
+        signal?.removeEventListener('abort', onAbort);
+        reject(normalizeApiError(new DOMException('Aborted', 'AbortError')));
+      };
+
+      xhr.send(formData);
+    });
+  },
 };
