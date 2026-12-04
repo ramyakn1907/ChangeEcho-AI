@@ -12,6 +12,7 @@ from app.api.v1.ingestion import router as ingestion_router
 from app.api.v1.orchestration import router as orchestration_router
 from app.api.v1.repositories import router as repositories_router
 from app.api.v1.risk import router as risk_router
+from app.api.v1.test_discovery import router as test_discovery_router
 from app.api.v1.test_execution import router as test_execution_router
 
 api_router = APIRouter()
@@ -26,3 +27,4 @@ api_router.include_router(orchestration_router, tags=["orchestration"])
 api_router.include_router(agents_router, tags=["agents"])
 api_router.include_router(test_execution_router, tags=["test-execution"])
 api_router.include_router(execution_analysis_router, tags=["execution-analysis"])
+api_router.include_router(test_discovery_router, tags=["test-discovery"])

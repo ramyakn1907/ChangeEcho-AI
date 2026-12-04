@@ -19,6 +19,7 @@ from app.agents.registry import AgentRegistry, default_agent_registry
 from app.agents.risk_assessment_agent import RiskAssessmentAgent
 from app.agents.test_case_generation_agent import TestCaseGenerationAgent
 from app.agents.test_code_generation_agent import TestCodeGenerationAgent
+from app.agents.test_discovery_agent import TestDiscoveryAgent
 from app.agents.test_strategy_agent import TestStrategyAgent
 from app.agents.schemas import (
     AgentExecutionConfig,
@@ -118,6 +119,7 @@ def register_builtin_agents(registry: AgentRegistry = default_agent_registry) ->
         TestCaseGenerationAgent,
         TestCodeGenerationAgent,
         ExecutionResultsAgent,
+        TestDiscoveryAgent,
     ):
         try:
             registry.get(agent_cls.agent_name)
@@ -483,6 +485,30 @@ async def execute_agents_for_analysis(
                         report_type="execution_analysis",
                         analysis_mode=str(
                             res.structured_output.get("analysis_mode") or "deterministic_fallback"
+                        )[:32],
+                        human_review_required=bool(
+                            res.structured_output.get("human_review_required", True)
+                        ),
+                        summary=str(res.structured_output.get("executive_summary") or res.summary),
+                        risk_score=0.0,
+                        report_json=res.structured_output,
+                    )
+                )
+            elif res.agent_name == "test_discovery" and res.status == AgentStatus.SUCCESS:
+                db.execute(
+                    delete(AnalysisReport).where(
+                        AnalysisReport.analysis_id == analysis_id,
+                        AnalysisReport.report_type == "test_discovery",
+                    )
+                )
+                db.add(
+                    AnalysisReport(
+                        analysis_id=analysis_id,
+                        execution_id=None,
+                        agent_execution_id=exec_row.id,
+                        report_type="test_discovery",
+                        analysis_mode=str(
+                            res.structured_output.get("discovery_mode") or "deterministic_fallback"
                         )[:32],
                         human_review_required=bool(
                             res.structured_output.get("human_review_required", True)

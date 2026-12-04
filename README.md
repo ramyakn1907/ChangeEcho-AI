@@ -317,6 +317,26 @@ The final agent in the ChangeEcho AI pipeline (`execution_results`, version `1.0
   - `GET /api/v1/execution-reports/{report_id}/recommendations` — Retrieve actionable recommendations.
 - **Known Limitations:** Root cause hypotheses are inferred from available logs and static change/impact evidence; truncated or unparsed pytest output marks `parsing_uncertain=true` and requires manual log inspection.
 
+## Advanced Test Discovery & Coverage Gap Detection Agent (`test_discovery`)
+
+Discovers existing tests inside ingested repositories without executing repository code, maps them to application source files and symbols, integrates execution history, and identifies coverage gaps.
+
+- **Supported Frameworks & Languages:**
+  - **Python (AST-verified):** `pytest` (`test_*` functions/classes, `@pytest.fixture` identification) and `unittest` (`unittest.TestCase` subclasses and `test_*` methods).
+  - **JavaScript / TypeScript (pattern-based):** `jest`, `vitest`, and `playwright` (`*.test.*`, `*.spec.*`).
+  - **Other languages (conservative pattern-only):** Java, Go, Rust, Ruby, C#, PHP filename/directory patterns (`framework="pattern_only"`, `ast_verified=false`).
+- **Source-to-Test Mapping Methods:** `DIRECT_IMPORT`, `SYMBOL_REFERENCE`, `GRAPH_RELATIONSHIP`, `NAMING_CONVENTION`, and `UNKNOWN` (unmapped tests are retained without fabricating links).
+- **Coverage Gap Categories:** `NO_TEST_FOUND`, `SYMBOL_NOT_COVERED`, `HIGH_RISK_UNTESTED`, `INDIRECT_TEST_COVERAGE`, `EXECUTION_NOT_VERIFIED`, `LOW_MEASURED_COVERAGE`, and `COVERAGE_UNKNOWN`.
+- **Measured vs. Inferred Coverage:** When no actual coverage report has been ingested, `measured_coverage_available` is `false` and coverage is reported as `UNKNOWN` (never `0%`). Discovered tests are clearly separated from generated tests.
+- **Execution History Integration:** Associates persisted `TestExecution` and `TestResult` outcomes (`never_executed`, `passed`, `failed`, `skipped`, `unknown`) read-only without modifying execution records.
+- **API Endpoints:**
+  - `POST /api/v1/analyses/{analysis_id}/discover-tests`
+  - `GET /api/v1/analyses/{analysis_id}/discovered-tests` (filters: `framework`, `language`, `discovery_method`, `limit`, `offset`)
+  - `GET /api/v1/analyses/{analysis_id}/test-mappings` (`limit`, `offset`)
+  - `GET /api/v1/analyses/{analysis_id}/coverage-gaps` (filters: `category`, `priority`, `limit`, `offset`)
+  - `GET /api/v1/analyses/{analysis_id}/test-discovery-summary`
+- **Known Limitations:** Static discovery cannot verify runtime test pass/fail or branch coverage; no discovered test in the analyzed snapshot does not prove tests do not exist externally.
+
 ### Dependency & Impact Reasoning Agent
 
 The `dependency_impact` agent (`v1.0.0`) traces direct and transitive downstream dependents over the persisted NetworkX dependency graph, computes deduplicated blast-radius metrics, and prioritizes exposed components:
@@ -451,6 +471,26 @@ The final agent in the ChangeEcho AI pipeline (`execution_results`, version `1.0
   - `GET /api/v1/execution-reports/{report_id}/failures` — Retrieve failure analyses and classifications.
   - `GET /api/v1/execution-reports/{report_id}/recommendations` — Retrieve actionable recommendations.
 - **Known Limitations:** Root cause hypotheses are inferred from available logs and static change/impact evidence; truncated or unparsed pytest output marks `parsing_uncertain=true` and requires manual log inspection.
+
+## Advanced Test Discovery & Coverage Gap Detection Agent (`test_discovery`)
+
+Discovers existing tests inside ingested repositories without executing repository code, maps them to application source files and symbols, integrates execution history, and identifies coverage gaps.
+
+- **Supported Frameworks & Languages:**
+  - **Python (AST-verified):** `pytest` (`test_*` functions/classes, `@pytest.fixture` identification) and `unittest` (`unittest.TestCase` subclasses and `test_*` methods).
+  - **JavaScript / TypeScript (pattern-based):** `jest`, `vitest`, and `playwright` (`*.test.*`, `*.spec.*`).
+  - **Other languages (conservative pattern-only):** Java, Go, Rust, Ruby, C#, PHP filename/directory patterns (`framework="pattern_only"`, `ast_verified=false`).
+- **Source-to-Test Mapping Methods:** `DIRECT_IMPORT`, `SYMBOL_REFERENCE`, `GRAPH_RELATIONSHIP`, `NAMING_CONVENTION`, and `UNKNOWN` (unmapped tests are retained without fabricating links).
+- **Coverage Gap Categories:** `NO_TEST_FOUND`, `SYMBOL_NOT_COVERED`, `HIGH_RISK_UNTESTED`, `INDIRECT_TEST_COVERAGE`, `EXECUTION_NOT_VERIFIED`, `LOW_MEASURED_COVERAGE`, and `COVERAGE_UNKNOWN`.
+- **Measured vs. Inferred Coverage:** When no actual coverage report has been ingested, `measured_coverage_available` is `false` and coverage is reported as `UNKNOWN` (never `0%`). Discovered tests are clearly separated from generated tests.
+- **Execution History Integration:** Associates persisted `TestExecution` and `TestResult` outcomes (`never_executed`, `passed`, `failed`, `skipped`, `unknown`) read-only without modifying execution records.
+- **API Endpoints:**
+  - `POST /api/v1/analyses/{analysis_id}/discover-tests`
+  - `GET /api/v1/analyses/{analysis_id}/discovered-tests` (filters: `framework`, `language`, `discovery_method`, `limit`, `offset`)
+  - `GET /api/v1/analyses/{analysis_id}/test-mappings` (`limit`, `offset`)
+  - `GET /api/v1/analyses/{analysis_id}/coverage-gaps` (filters: `category`, `priority`, `limit`, `offset`)
+  - `GET /api/v1/analyses/{analysis_id}/test-discovery-summary`
+- **Known Limitations:** Static discovery cannot verify runtime test pass/fail or branch coverage; no discovered test in the analyzed snapshot does not prove tests do not exist externally.
 
 ## Local Installation & Startup
 
