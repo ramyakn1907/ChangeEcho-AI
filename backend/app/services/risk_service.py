@@ -79,7 +79,11 @@ def identify_risk_factors(
     impact_score = float(finding.get("impact_score") or 0.0)
     res_status = str(meta.get("resolution_status") or "resolved")
     in_cycle = bool(meta.get("in_cycle", False))
-    sig_changed = bool(changed_sym.get("signature_changed", False))
+    # Added symbols have no previous contract; this also corrects findings persisted before
+    # impact analysis stopped flagging them (their changed_symbol still says True).
+    sig_changed = bool(changed_sym.get("signature_changed", False)) and (
+        str(changed_sym.get("change_type") or "").lower() != "added"
+    )
 
     if impact_type == "direct":
         factors.append(

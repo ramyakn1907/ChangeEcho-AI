@@ -21,7 +21,7 @@ from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.core.config import BACKEND_DIR, Settings, get_settings
-from app.db.models import Analysis, ChangedFile, TestExecution
+from app.db.models import Analysis, ChangedFile, EvidenceRecord, ImpactFinding, TestExecution
 from app.db.session import Base, get_db
 from app.main import create_app
 from app.services import diff_service
@@ -253,6 +253,78 @@ def test_default_comparison_on_shallow_clone_uses_head_parent(e2e: dict[str, Any
     assert resp.status_code == 201, resp.text
     assert (resp.json()["base_commit"], resp.json()["target_commit"]) == (v2, v3)
     assert [f["file_path"] for f in resp.json()["files"]] == ["app/service.py"]
+
+
+def test_assess_evidence_workflow_is_persisted_scoped_and_idempotent(e2e: dict[str, Any]) -> None:
+    """Regression for 'Assess Evidence does nothing': the endpoint must assess exactly the
+    analysis's impact findings, persist the result (GET flips from 400 'not run' to 200),
+    and be safe to repeat without creating duplicate rows."""
+    client: TestClient = e2e["client"]
+    sessions: sessionmaker = e2e["sessions"]
+    repo_id = _create_and_ingest(client)
+
+    # A second analysis on the same repository, to prove the assessment is scoped by ID.
+    first = client.post(f"/api/v1/repositories/{repo_id}/analyze-changes", json={}).json()["analysis_id"]
+    v1, v2, _ = e2e["shas"]
+    analysis_id = client.post(
+        f"/api/v1/repositories/{repo_id}/analyze-changes",
+        json={"base_commit": v1, "target_commit": v2},
+    ).json()["analysis_id"]
+    assert analysis_id != first
+
+    # Without impact findings the assessment is refused with an actionable reason.
+    no_findings = client.post(f"/api/v1/analyses/{analysis_id}/assess-evidence", json={})
+    assert no_findings.status_code == 400
+
+    assert client.post(f"/api/v1/analyses/{analysis_id}/build-graph", json={}).status_code == 201
+    impact = client.post(f"/api/v1/analyses/{analysis_id}/analyze-impact", json={})
+    assert impact.status_code == 201
+    total_findings = impact.json()["total_findings"]
+    assert total_findings > 0
+
+    before = client.get(f"/api/v1/analyses/{analysis_id}/evidence-quality")
+    assert before.status_code == 400
+    assert "has not been run" in before.json()["detail"]
+
+    def row_counts() -> tuple[int, int]:
+        with sessions() as db:
+            return (
+                int(db.execute(select(func.count(ImpactFinding.id))).scalar_one()),
+                int(db.execute(select(func.count(EvidenceRecord.id))).scalar_one()),
+            )
+
+    counts_before = row_counts()
+    first_run = client.post(f"/api/v1/analyses/{analysis_id}/assess-evidence", json={})
+    assert first_run.status_code == 200, first_run.text
+    report = first_run.json()
+    assert report["analysis_id"] == analysis_id
+    assert report["total_findings"] == total_findings
+    assert sum(report["evidence_quality_distribution"].values()) == total_findings
+    assert all(a["assessed_at"] for a in report["assessments"])
+
+    after = client.get(f"/api/v1/analyses/{analysis_id}/evidence-quality")
+    assert after.status_code == 200
+    assert after.json()["total_findings"] == total_findings
+    assert after.json()["total_issues"] == report["total_issues"]
+
+    with sessions() as db:
+        strengths = db.execute(
+            select(ImpactFinding.evidence_strength).where(ImpactFinding.analysis_id == analysis_id)
+        ).scalars().all()
+    assert len(strengths) == total_findings and all(strengths)
+
+    # Repeating the assessment updates in place: no duplicate findings or evidence rows.
+    second_run = client.post(f"/api/v1/analyses/{analysis_id}/assess-evidence", json={})
+    assert second_run.status_code == 200
+    assert second_run.json()["total_findings"] == total_findings
+    assert second_run.json()["evidence_quality_distribution"] == report["evidence_quality_distribution"]
+    assert row_counts() == counts_before
+
+    # The other analysis was not touched.
+    untouched = client.get(f"/api/v1/analyses/{first}/evidence-quality")
+    assert untouched.status_code == 400
+
+    assert client.post("/api/v1/analyses/9999/assess-evidence", json={}).status_code == 404
 
 
 # --------------------------------------------------------------------------- failures

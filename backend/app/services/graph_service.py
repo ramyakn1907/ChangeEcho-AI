@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import re
+import sys
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -202,6 +203,60 @@ def extract_module_nodes(
     return module_nodes, module_to_file, edges
 
 
+class _ProjectModuleResolver:
+    """Resolve absolute Python imports to project modules, including subfolder source roots.
+
+    Graph modules are named from the repository root (``backend.app.core.config``), while code
+    imports them from its own source root (``app.core.config``). A direct match always wins;
+    otherwise the import may match a module *suffix*, but only when:
+
+    * the stripped prefix is a plausible source root: no directory in it is a Python package
+      (has ``__init__.py``), so ``backend`` qualifies but ``backend.app.core`` does not;
+    * the import does not name a standard-library module; and
+    * exactly one project module matches. Several matches are reported as ambiguous and are
+      never guessed.
+    """
+
+    def __init__(self, known_modules: dict[str, str]) -> None:
+        self.known_modules = known_modules
+        self._suffix_index: dict[str, list[str]] = {}
+        for mod in known_modules:
+            parts = mod.split(".")
+            for i in range(1, len(parts)):
+                if ".".join(parts[:i]) in known_modules:
+                    break  # the prefix is a package, so it (and anything deeper) is not a source root
+                self._suffix_index.setdefault(".".join(parts[i:]), []).append(mod)
+
+    def resolve(self, name: str) -> tuple[str | None, list[str]]:
+        """Return (project module, []) or (None, ambiguous candidates) for an exact module name."""
+        if not name:
+            return None, []
+        if name in self.known_modules:
+            return name, []
+        if name.split(".")[0] in sys.stdlib_module_names:
+            return None, []
+        candidates = self._suffix_index.get(name, [])
+        if len(candidates) == 1:
+            return candidates[0], []
+        return None, sorted(candidates)
+
+    def canonicalize(self, dotted: str) -> tuple[str, bool, list[str]]:
+        """Map an imported dotted name onto its project module via its longest resolvable prefix.
+
+        Returns (name, is_local, ambiguous_candidates). Names that do not resolve are returned
+        unchanged; the first ambiguous prefix stops the search so nothing is guessed.
+        """
+        parts = dotted.split(".")
+        for i in range(len(parts), 0, -1):
+            head = ".".join(parts[:i])
+            resolved, candidates = self.resolve(head)
+            if resolved is not None:
+                return ".".join([resolved, *parts[i:]]), True, []
+            if candidates:
+                return dotted, False, candidates
+        return dotted, False, []
+
+
 class _PythonGraphASTVisitor(ast.NodeVisitor):
     """Extract classes, functions, methods, imports, calls, inheritance, and references."""
 
@@ -216,6 +271,7 @@ class _PythonGraphASTVisitor(ast.NodeVisitor):
         self.module_name = module_name
         self.module_node_id = module_node_id
         self.known_modules = known_modules
+        self.resolver = _ProjectModuleResolver(known_modules)
 
         self.nodes: list[GraphNodeSpec] = []
         self.edges: list[GraphEdgeSpec] = []
@@ -239,8 +295,16 @@ class _PythonGraphASTVisitor(ast.NodeVisitor):
         alias_name: str,
         line_no: int,
         is_local: bool,
+        ambiguous_candidates: list[str] | None = None,
     ) -> None:
         imp_node_id = f"import:{self.module_name}:{target_name}:{line_no}"
+        import_metadata: dict[str, Any] = {"external": not is_local}
+        if ambiguous_candidates:
+            import_metadata = {
+                "external": False,
+                "ambiguous": True,
+                "candidates": list(ambiguous_candidates),
+            }
         self.nodes.append(
             GraphNodeSpec(
                 node_id=imp_node_id,
@@ -251,7 +315,7 @@ class _PythonGraphASTVisitor(ast.NodeVisitor):
                 language="python",
                 start_line=line_no,
                 end_line=line_no,
-                metadata={"external": not is_local},
+                metadata=import_metadata,
             )
         )
         self.edges.append(
@@ -274,6 +338,14 @@ class _PythonGraphASTVisitor(ast.NodeVisitor):
                     matched_mod = parent_mod
             if matched_mod is None and top_mod in self.known_modules:
                 matched_mod = top_mod
+            if matched_mod is None:
+                # Canonicalized source-root imports: use the deepest known module prefix.
+                parts = target_name.split(".")
+                for i in range(len(parts) - 1, 0, -1):
+                    prefix = ".".join(parts[:i])
+                    if prefix in self.known_modules:
+                        matched_mod = prefix
+                        break
             if matched_mod:
                 self.edges.append(
                     GraphEdgeSpec(
@@ -287,6 +359,37 @@ class _PythonGraphASTVisitor(ast.NodeVisitor):
                     )
                 )
                 return
+
+        if ambiguous_candidates:
+            # Several project modules match: record the uncertainty instead of guessing.
+            unresolved_id = f"unresolved:import:{target_name}"
+            self.nodes.append(
+                GraphNodeSpec(
+                    node_id=unresolved_id,
+                    node_type="Module",
+                    name=target_name,
+                    qualified_name=target_name,
+                    file_path=None,
+                    language="python",
+                    metadata={
+                        "unresolved": True,
+                        "ambiguous": True,
+                        "candidates": list(ambiguous_candidates),
+                    },
+                )
+            )
+            self.edges.append(
+                GraphEdgeSpec(
+                    source_id=self.module_node_id,
+                    target_id=unresolved_id,
+                    relationship_type=REL_IMPORTS,
+                    file_path=self.rel_path,
+                    line_number=line_no,
+                    confidence=0.3,
+                    resolution_status="unresolved",
+                )
+            )
+            return
 
         ext_id = f"external:{target_name}"
         self.nodes.append(
@@ -315,13 +418,22 @@ class _PythonGraphASTVisitor(ast.NodeVisitor):
     def visit_Import(self, node: ast.Import) -> None:
         for alias in node.names:
             local_name = alias.asname or alias.name.split(".")[0]
-            top_mod = alias.name.split(".")[0]
-            is_local = alias.name in self.known_modules or top_mod in self.known_modules
-            self._import_aliases[local_name] = (alias.name, is_local)
-            self._register_import_node(alias.name, local_name, node.lineno, is_local)
+            # For repository-root layouts this is equivalent to the previous check
+            # (full name or top-level package known); it additionally maps source-root
+            # imports such as ``app.core.config`` onto ``backend.app.core.config``.
+            target_name, is_local, ambiguous = self.resolver.canonicalize(alias.name)
+            self._import_aliases[local_name] = (target_name, is_local)
+            self._register_import_node(target_name, local_name, node.lineno, is_local, ambiguous)
 
     def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
         resolved_mod = _resolve_relative_import(self.module_name, node.module, node.level)
+        ambiguous: list[str] = []
+        if node.level == 0 and resolved_mod:
+            # Relative imports are already anchored to this module; only absolute ones need
+            # source-root resolution.
+            canonical, canonical_local, ambiguous = self.resolver.canonicalize(resolved_mod)
+            if canonical_local:
+                resolved_mod = canonical
         is_local = resolved_mod in self.known_modules
         for alias in node.names:
             local_name = alias.asname or alias.name
@@ -329,7 +441,9 @@ class _PythonGraphASTVisitor(ast.NodeVisitor):
             if not is_local and target in self.known_modules:
                 is_local = True
             self._import_aliases[local_name] = (target, is_local)
-            self._register_import_node(resolved_mod or target, local_name, node.lineno, is_local)
+            self._register_import_node(
+                resolved_mod or target, local_name, node.lineno, is_local, ambiguous
+            )
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         qual = self._qualify(node.name)

@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Network, RefreshCw, ShieldAlert, Sparkles } from 'lucide-react';
+import { ArrowLeft, Loader2, Network, RefreshCw, ShieldAlert, ShieldCheck, Sparkles } from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { PageHeader } from '../../components/common/PageHeader';
@@ -48,6 +48,7 @@ export const ImpactAnalysisPage: React.FC = () => {
   const [runningAction, setRunningAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
+  const evidenceInFlight = useRef(false);
 
   const loadAll = useCallback(async () => {
     if (!Number.isFinite(id) || id <= 0) {
@@ -118,21 +119,43 @@ export const ImpactAnalysisPage: React.FC = () => {
   };
 
   const handleAssessEvidence = async () => {
-    if (!Number.isFinite(id) || id <= 0 || runningAction) return;
+    if (!Number.isFinite(id) || id <= 0 || runningAction || evidenceInFlight.current) return;
+    evidenceInFlight.current = true;
     setRunningAction('evidence');
+    setToast(null);
     try {
       const res = await evidenceService.assessEvidence(id);
       setEvidenceReport(res);
+      setActiveTab('evidence');
+      const dist = res.evidence_quality_distribution ?? {};
+      const breakdown = (['strong', 'moderate', 'weak', 'insufficient', 'conflicting'] as const)
+        .filter((k) => (dist[k] ?? 0) > 0)
+        .map((k) => `${dist[k]} ${k}`)
+        .join(', ');
       setToast({
         type: 'success',
-        message: `Evidence quality assessed (${res.total_findings} findings evaluated).`,
+        message:
+          `Evidence assessment completed for ${res.total_findings} finding${res.total_findings === 1 ? '' : 's'}` +
+          `${breakdown ? ` (${breakdown})` : ''}; ${res.total_issues} issue${res.total_issues === 1 ? '' : 's'} detected.`,
       });
+
+      // Refresh persisted evidence quality and the impact findings (which carry evidence
+      // strength) without blanking the page. The POST result stays if a refresh fails.
+      const [qualityRes, impactRes] = await Promise.allSettled([
+        evidenceService.getEvidenceQuality(id),
+        impactService.getImpact(id),
+      ]);
+      if (qualityRes.status === 'fulfilled') setEvidenceReport(qualityRes.value);
+      if (impactRes.status === 'fulfilled') setImpactData(impactRes.value);
     } catch (err) {
       setToast({
         type: 'error',
-        message: err instanceof Error ? err.message : 'Evidence assessment failed.',
+        message: `Evidence assessment failed: ${
+          err instanceof Error ? err.message : 'unexpected error.'
+        }`,
       });
     } finally {
+      evidenceInFlight.current = false;
       setRunningAction(null);
     }
   };
@@ -165,8 +188,16 @@ export const ImpactAnalysisPage: React.FC = () => {
   const tabs: Array<{ id: ImpactTab; label: string }> = [
     { id: 'impact', label: `Impact Findings (${impactData?.total_findings ?? 0})` },
     { id: 'dependency_impact', label: 'Dependency Impact Agent' },
-    { id: 'risk', label: `Risk Analysis (${riskReport?.total_findings ?? 0})` },
-    { id: 'evidence', label: `Evidence Quality (${evidenceReport?.total_issues ?? 0} issues)` },
+    {
+      id: 'risk',
+      label: riskReport ? `Risk Analysis (${riskReport.total_findings})` : 'Risk Analysis (not run)',
+    },
+    {
+      id: 'evidence',
+      label: evidenceReport
+        ? `Evidence Quality (${evidenceReport.total_issues} issue${evidenceReport.total_issues === 1 ? '' : 's'})`
+        : 'Evidence Quality (not assessed)',
+    },
   ];
 
   return (
@@ -213,9 +244,15 @@ export const ImpactAnalysisPage: React.FC = () => {
             <Button
               variant="secondary"
               disabled={runningAction !== null || (impactData?.total_findings ?? 0) === 0}
+              aria-busy={runningAction === 'evidence'}
               onClick={() => void handleAssessEvidence()}
             >
-              {runningAction === 'evidence' ? 'Assessing...' : 'Assess Evidence'}
+              {runningAction === 'evidence' ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+              ) : (
+                <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              {runningAction === 'evidence' ? 'Assessing Evidence...' : 'Assess Evidence'}
             </Button>
             <Button
               variant="secondary"
@@ -303,7 +340,9 @@ export const ImpactAnalysisPage: React.FC = () => {
             </div>
           )}
 
-          {activeTab === 'evidence' && <EvidenceQualityPanel report={evidenceReport} />}
+          {activeTab === 'evidence' && (
+            <EvidenceQualityPanel report={evidenceReport} loading={runningAction === 'evidence'} />
+          )}
         </>
       ) : null}
     </div>

@@ -47,6 +47,10 @@ export const EvidenceQualityPanel: React.FC<EvidenceQualityPanelProps> = ({
 
   const dist = report.evidence_quality_distribution ?? {};
   const displayIssues = issues ?? report.issues ?? [];
+  const lastAssessedAt = report.assessments
+    .map((a) => a.assessed_at)
+    .filter((v): v is string => typeof v === 'string' && v.length > 0)
+    .reduce<string | undefined>((latest, v) => (latest === undefined || v > latest ? v : latest), undefined);
 
   return (
     <div className="space-y-4">
@@ -55,6 +59,11 @@ export const EvidenceQualityPanel: React.FC<EvidenceQualityPanelProps> = ({
           title="Evidence Quality Dashboard"
           subtitle="Evaluates completeness, uniqueness, and consistency of supporting evidence records."
         />
+        <p className="text-xs text-slate-400" data-testid="evidence-last-assessed">
+          {report.total_findings} finding{report.total_findings === 1 ? '' : 's'} assessed ·{' '}
+          {report.total_issues} issue{report.total_issues === 1 ? '' : 's'}
+          {lastAssessedAt ? ` · Last assessed ${new Date(lastAssessedAt).toLocaleString()}` : ''}
+        </p>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
           <MetricCard

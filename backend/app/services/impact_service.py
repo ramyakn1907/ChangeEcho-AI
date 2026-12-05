@@ -110,6 +110,18 @@ class ImpactFindingSpec:
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
+def _is_contract_signature_change(symbol_change_type: str | None, signature_changed: Any) -> bool:
+    """True only when an EXISTING symbol's contract changed.
+
+    A newly added symbol has no previous signature and no pre-existing callers, so it cannot
+    break an existing contract and must not earn the signature-change bonus. Modified and
+    deleted symbols keep their reported flag (deleting a symbol breaks its callers).
+    """
+    if str(symbol_change_type or "").lower() == "added":
+        return False
+    return bool(signature_changed)
+
+
 def _resolve_origins(
     graph: nx.MultiDiGraph,
     changed_files: list[dict[str, Any]],
@@ -143,14 +155,17 @@ def _resolve_origins(
             for cand in candidates:
                 if cand in graph and cand not in seen_origin_ids:
                     seen_origin_ids.add(cand)
+                    sym_change_type = str(sym.get("symbol_change_type", change_type))
                     origins.append(
                         ChangedOrigin(
                             origin_node_id=cand,
                             file_path=file_path,
                             symbol_name=str(sym.get("symbol_name", qual)),
                             symbol_type=sym_type,
-                            change_type=str(sym.get("symbol_change_type", change_type)),
-                            signature_changed=bool(sym.get("signature_changed", False)),
+                            change_type=sym_change_type,
+                            signature_changed=_is_contract_signature_change(
+                                sym_change_type, sym.get("signature_changed", False)
+                            ),
                             line_range=line_range,
                         )
                     )

@@ -367,4 +367,94 @@ describe('ImpactAnalysisPage', () => {
 
     expect(await screen.findByText(/analysis 8 not found/i)).toBeInTheDocument();
   });
+
+  describe('Assess Evidence workflow (regression: click appeared to do nothing)', () => {
+    function mockNotYetAssessed() {
+      vi.spyOn(impactService, 'getImpact').mockResolvedValue(sampleImpact);
+      vi.spyOn(impactService, 'getDependencyImpact').mockRejectedValue(new Error('not run'));
+      vi.spyOn(impactService, 'getFinding').mockResolvedValue(finding1);
+      vi.spyOn(impactService, 'getFindingEvidence').mockResolvedValue([]);
+      vi.spyOn(impactService, 'getFindingPath').mockResolvedValue(finding1.impact_path);
+      vi.spyOn(riskService, 'getRiskReport').mockRejectedValue(
+        new Error('Risk analysis has not been run for this analysis yet.'),
+      );
+      vi.spyOn(riskService, 'getRiskAssessment').mockRejectedValue(new Error('not run'));
+      return vi
+        .spyOn(evidenceService, 'getEvidenceQuality')
+        .mockRejectedValueOnce(new Error('Evidence assessment has not been run for this analysis yet.'));
+    }
+
+    it('distinguishes "not run" from zero, shows loading, blocks duplicate clicks, and refreshes results', async () => {
+      const qualitySpy = mockNotYetAssessed();
+      const assessed: EvidenceAssessmentResponse = {
+        ...sampleEvidence,
+        assessments: sampleEvidence.assessments.map((a) => ({
+          ...a,
+          assessed_at: '2026-12-05T14:58:57Z',
+        })),
+      };
+      qualitySpy.mockResolvedValue(assessed); // refresh after assessment
+      let resolveAssess: (v: EvidenceAssessmentResponse) => void = () => {};
+      const assessSpy = vi.spyOn(evidenceService, 'assessEvidence').mockImplementation(
+        () => new Promise((resolve) => {
+          resolveAssess = resolve;
+        }),
+      );
+
+      renderImpactPage();
+
+      // Before assessment: labels say "not run", never a misleading 0.
+      expect(await screen.findByRole('button', { name: 'Evidence Quality (not assessed)' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Risk Analysis (not run)' })).toBeInTheDocument();
+      const impactCallsBefore = vi.mocked(impactService.getImpact).mock.calls.length;
+
+      const assessButton = screen.getByRole('button', { name: /assess evidence/i });
+      fireEvent.click(assessButton);
+      fireEvent.click(assessButton); // rapid second click must not start another request
+
+      const busy = await screen.findByRole('button', { name: /assessing evidence/i });
+      expect(busy).toBeDisabled();
+      expect(busy).toHaveAttribute('aria-busy', 'true');
+      expect(assessSpy).toHaveBeenCalledTimes(1);
+      expect(assessSpy).toHaveBeenCalledWith(8);
+
+      resolveAssess(assessed);
+
+      expect(
+        await screen.findByText(
+          'Evidence assessment completed for 2 findings (1 strong, 1 weak); 1 issue detected.',
+        ),
+      ).toBeInTheDocument();
+      // Switched to the evidence tab, showing the dashboard rather than the empty state.
+      expect(await screen.findByText('Evidence Quality Dashboard')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Evidence Quality (1 issue)' })).toBeInTheDocument();
+      expect(screen.getByTestId('evidence-last-assessed')).toHaveTextContent(/Last assessed/);
+
+      // Persisted evidence quality and impact findings were re-fetched for the same analysis.
+      await waitFor(() => expect(qualitySpy).toHaveBeenCalledTimes(2));
+      expect(qualitySpy).toHaveBeenLastCalledWith(8);
+      expect(vi.mocked(impactService.getImpact).mock.calls.length).toBe(impactCallsBefore + 1);
+      expect(screen.getByRole('button', { name: /assess evidence/i })).toBeEnabled();
+      expect(assessSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('shows a meaningful error and re-enables the button when assessment fails', async () => {
+      mockNotYetAssessed();
+      vi.spyOn(evidenceService, 'assessEvidence').mockRejectedValue(
+        new Error('Impact analysis has not been run for this analysis yet.'),
+      );
+
+      renderImpactPage();
+      fireEvent.click(await screen.findByRole('button', { name: /assess evidence/i }));
+
+      expect(
+        await screen.findByText(
+          'Evidence assessment failed: Impact analysis has not been run for this analysis yet.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /assess evidence/i })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Evidence Quality (not assessed)' })).toBeInTheDocument();
+      expect(screen.queryByText(/Evidence assessment completed/)).not.toBeInTheDocument();
+    });
+  });
 });
