@@ -5,7 +5,6 @@ import type {
   AnalysisReport,
   EvidenceAssessmentResponse,
   EvidenceIssue,
-  EvidenceRecord,
 } from '../types/models';
 
 export interface GetEvidenceQualityParams {
@@ -16,11 +15,6 @@ export interface GetEvidenceQualityParams {
 }
 
 export const evidenceService = {
-  getEvidenceForAnalysis: (analysisId: number) =>
-    apiClient.get<{ analysis_id: number; records: EvidenceRecord[] }>(
-      `/api/v1/analyses/${analysisId}/evidence`,
-    ),
-
   getExecutionReports: (analysisId: number, limit = 50, offset = 0) =>
     apiClient.get<{ analysis_id: number; total: number; items: AnalysisReport[] }>(
       `/api/v1/analyses/${analysisId}/execution-reports?limit=${limit}&offset=${offset}`,

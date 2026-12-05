@@ -147,6 +147,14 @@ def _ensure_sqlite_schema_updates() -> None:
     _ensure_sqlite_table_columns(
         "test_executions",
         {
+            # Declared on the TestExecution model since the execution lifecycle milestone but
+            # never back-filled here: without them every ORM SELECT on test_executions fails on
+            # long-lived databases with "no such column: test_executions.current_stage".
+            "current_stage": "VARCHAR(64)",
+            "progress_percentage": "FLOAT NOT NULL DEFAULT 0.0",
+            "retry_count": "INTEGER NOT NULL DEFAULT 0",
+            "pipeline_state_json": "JSON",
+            "diff_metadata": "JSON",
             "selected_code_ids_json": "JSON",
             "language": "VARCHAR(32) NOT NULL DEFAULT 'python'",
             "framework": "VARCHAR(32) NOT NULL DEFAULT 'pytest'",

@@ -60,4 +60,15 @@ describe('analysisService', () => {
     await analysisService.getComplete(11, 50, 10);
     expect(getSpy).toHaveBeenCalledWith('/api/v1/analyses/11/complete?limit=50&offset=10');
   });
+
+  it('lists analyses via GET /api/v1/analyses with repository and status filters', async () => {
+    const getSpy = vi
+      .spyOn(apiClient, 'get')
+      .mockResolvedValue({ total: 0, skip: 0, limit: 5, items: [] });
+    await analysisService.listAnalyses({ repositoryId: 3, status: 'running', limit: 5 });
+    expect(getSpy).toHaveBeenCalledWith(
+      '/api/v1/analyses?skip=0&limit=5&repository_id=3&status=running',
+      { signal: undefined },
+    );
+  });
 });

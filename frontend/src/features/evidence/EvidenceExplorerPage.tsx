@@ -1,10 +1,12 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { RefreshCw } from 'lucide-react';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { PageHeader } from '../../components/common/PageHeader';
 import { ErrorState, SkeletonLoader } from '../../components/feedback/FeedbackStates';
+import { AnalysisHistoryList } from '../analysis/AnalysisHistoryList';
+import { parseAnalysisId } from '../analysis/AnalysisRouteGuard';
 import { SearchInput } from '../../components/forms/SearchInput';
 import { evidenceService } from '../../services/evidence-service';
 import type { AggregatedEvidenceItem } from '../../types/models';
@@ -13,11 +15,12 @@ import { EvidenceTable } from './EvidenceTable';
 
 export const EvidenceExplorerPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const rawAnalysisId = searchParams.get('analysisId');
-  const initialAnalysisId = rawAnalysisId ? Number(rawAnalysisId) : NaN;
+  // The URL is the single source of truth for the loaded analysis; typing in the input
+  // does not trigger requests until the form is submitted.
+  const activeAnalysisId = parseAnalysisId(searchParams.get('analysisId') ?? undefined);
 
   const [analysisIdInput, setAnalysisIdInput] = useState(
-    Number.isFinite(initialAnalysisId) && initialAnalysisId > 0 ? String(initialAnalysisId) : '',
+    activeAnalysisId !== null ? String(activeAnalysisId) : '',
   );
   const [items, setItems] = useState<AggregatedEvidenceItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -28,22 +31,17 @@ export const EvidenceExplorerPage: React.FC = () => {
   const [minConfidence, setMinConfidence] = useState('');
   const [maxConfidence, setMaxConfidence] = useState('');
 
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(activeAnalysisId !== null);
   const [error, setError] = useState<string | null>(null);
-
-  const activeAnalysisId = Number(analysisIdInput);
+  const requestSeq = useRef(0);
 
   const loadEvidence = useCallback(async (id: number) => {
-    if (!Number.isFinite(id) || id <= 0) {
-      setError('Enter a valid positive Analysis ID.');
-      setLoading(false);
-      return;
-    }
-
+    const seq = ++requestSeq.current;
     setLoading(true);
     setError(null);
     try {
       const res = await evidenceService.getAggregatedEvidence(id);
+      if (seq !== requestSeq.current) return; // a newer request superseded this one
       setItems(res.items);
       setSelectedId((prev) =>
         prev && res.items.some((i) => i.evidence_id === prev)
@@ -51,17 +49,21 @@ export const EvidenceExplorerPage: React.FC = () => {
           : (res.items[0]?.evidence_id ?? null),
       );
     } catch (err) {
+      if (seq !== requestSeq.current) return;
       setError(err instanceof Error ? err.message : 'Unable to load evidence records.');
       setItems([]);
     } finally {
-      setLoading(false);
+      if (seq === requestSeq.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (Number.isFinite(activeAnalysisId) && activeAnalysisId > 0) {
+    if (activeAnalysisId !== null) {
+      setAnalysisIdInput(String(activeAnalysisId));
       void loadEvidence(activeAnalysisId);
     } else {
+      requestSeq.current += 1;
+      setItems([]);
       setLoading(false);
     }
   }, [activeAnalysisId, loadEvidence]);
@@ -111,10 +113,15 @@ export const EvidenceExplorerPage: React.FC = () => {
 
   const handleAnalysisSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const parsed = Number(analysisIdInput);
-    if (Number.isFinite(parsed) && parsed > 0) {
-      setSearchParams({ analysisId: String(parsed) });
-      void loadEvidence(parsed);
+    const parsed = parseAnalysisId(analysisIdInput.trim());
+    if (parsed === null) {
+      setError('Enter a valid positive Analysis ID.');
+      return;
+    }
+    if (parsed === activeAnalysisId) {
+      void loadEvidence(parsed); // explicit reload of the same analysis
+    } else {
+      setSearchParams({ analysisId: String(parsed) }); // effect performs the single load
     }
   };
 
@@ -213,8 +220,18 @@ export const EvidenceExplorerPage: React.FC = () => {
         <ErrorState
           title="Failed to load evidence records"
           message={error}
-          onRetry={() => void loadEvidence(activeAnalysisId)}
+          onRetry={activeAnalysisId !== null ? () => void loadEvidence(activeAnalysisId) : undefined}
         />
+      ) : activeAnalysisId === null ? (
+        <Card>
+          <p className="mb-3 text-xs text-slate-400">
+            Select an analysis to explore its evidence records.
+          </p>
+          <AnalysisHistoryList
+            limit={20}
+            buildHref={(analysisId) => `/evidence?analysisId=${analysisId}`}
+          />
+        </Card>
       ) : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="lg:col-span-7">

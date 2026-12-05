@@ -118,3 +118,29 @@ class DiffAnalysisResponse(BaseModel):
     statistics: DiffStatisticsResponse
     files: list[FileChangeResponse] = Field(default_factory=list)
     warnings: list[DiffWarningResponse] = Field(default_factory=list)
+
+
+class AnalysisSummaryResponse(BaseModel):
+    """Lightweight summary of a persisted Analysis record (used for history and navigation)."""
+
+    analysis_id: int
+    repository_id: int
+    repository_name: Optional[str] = None
+    status: AnalysisStatus
+    base_commit: Optional[str] = None
+    target_commit: Optional[str] = None
+    current_stage: Optional[str] = None
+    progress_percentage: float = 0.0
+    changed_file_count: int = 0
+    started_at: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
+    created_at: Optional[datetime] = None
+
+
+class AnalysisListResponse(BaseModel):
+    """Paginated list of analyses, newest first."""
+
+    total: int
+    skip: int
+    limit: int
+    items: list[AnalysisSummaryResponse] = Field(default_factory=list)

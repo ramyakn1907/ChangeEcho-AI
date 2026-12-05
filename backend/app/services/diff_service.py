@@ -15,10 +15,22 @@ from app.services.github_service import (
     BINARY_EXTENSIONS,
     GitHubIngestionError,
     _detect_language,
+    _directory_size_mb,
     _run_git_command,
+    sanitize_message,
+    validate_github_url,
 )
 
 _HUNK_HEADER_RE = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+# Commit refs: SHAs, branch/tag names, and ancestry/reflog syntax. Must start with an
+# alphanumeric so a ref can never be interpreted as a git command-line option.
+_COMMIT_REF_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/@{}~^-]*$")
+_MAX_COMMIT_REF_LENGTH = 255
+_FULL_SHA_RE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
+_ANCESTRY_RE = re.compile(r"^(?P<anchor>.+?)(?P<suffix>(?:[~^]\d*)+)$")
+_ANCESTRY_STEP_RE = re.compile(r"([~^])(\d*)")
+_MAX_DEEPEN_DEPTH = 1000
 
 
 class DiffAnalysisError(Exception):
@@ -27,6 +39,18 @@ class DiffAnalysisError(Exception):
 
 class GitHistoryUnavailableError(DiffAnalysisError):
     """Raised when required Git commits are missing (e.g., shallow clone)."""
+
+
+class GitHistoryFetchError(GitHistoryUnavailableError):
+    """Raised when fetching missing history from the remote fails (network, auth, size)."""
+
+
+class CommitNotFoundError(GitHistoryUnavailableError):
+    """Raised when a commit definitively does not exist, even after fetching full history."""
+
+
+class InvalidCommitReferenceError(GitHistoryUnavailableError):
+    """Raised when a supplied commit ref is syntactically unsafe or invalid."""
 
 
 class BaselineSnapshotMissingError(DiffAnalysisError):
@@ -425,23 +449,182 @@ def _git_read_blob(repo_path: Path, commit_ref: str, rel_path: str) -> bytes | N
         return None
 
 
+def _is_shallow_repository(repo_path: Path) -> bool:
+    """Return True if repo_path is a shallow Git clone."""
+    try:
+        proc = _run_git_command(["rev-parse", "--is-shallow-repository"], cwd=repo_path)
+        return proc.stdout.strip().lower() == "true"
+    except GitHubIngestionError:
+        return False
+
+
+def _validate_commit_ref(ref: str | None, label: str) -> str:
+    """Validate a user-supplied commit ref so it can never be parsed as a git option or range."""
+    cleaned = (ref or "").strip()
+    if (
+        not cleaned
+        or len(cleaned) > _MAX_COMMIT_REF_LENGTH
+        or not _COMMIT_REF_RE.match(cleaned)
+        or ".." in cleaned
+    ):
+        raise InvalidCommitReferenceError(
+            f"Invalid {label} commit reference '{cleaned[:80]}'. Provide a commit SHA, branch, "
+            "tag, or ancestry expression such as HEAD~1."
+        )
+    return cleaned
+
+
+def _ancestry_depth(ref: str) -> int | None:
+    """Return how many generations a ref like '<x>~2' or '<x>^' walks back, or None if not ancestry."""
+    match = _ANCESTRY_RE.match(ref)
+    if not match:
+        return None
+    depth = 0
+    for operator, digits in _ANCESTRY_STEP_RE.findall(match.group("suffix")):
+        if operator == "~":
+            depth += int(digits) if digits else 1
+        else:
+            # '^N' selects the Nth parent: one generation back ('^0' is the commit itself).
+            depth += 0 if digits == "0" else 1
+    return depth
+
+
+def _validated_origin_remote(repo_path: Path) -> str:
+    """Return the fetch remote name after verifying it points at a valid GitHub HTTPS URL.
+
+    History is only ever fetched from the repository's own validated GitHub origin, so the
+    credential header (scoped to https://github.com/) is never sent to any other host.
+    """
+    try:
+        url = _run_git_command(["remote", "get-url", "origin"], cwd=repo_path).stdout.strip()
+        validate_github_url(url)
+    except GitHubIngestionError as exc:
+        raise GitHistoryUnavailableError(
+            "Additional Git history cannot be fetched: the repository's origin remote is not a "
+            "valid GitHub HTTPS repository URL."
+        ) from exc
+    return "origin"
+
+
+def _fetch_history(repo_path: Path, remote: str, fetch_args: list[str], ref: str, label: str) -> None:
+    """Fetch extra history into an existing clone; failures surface as GitHistoryFetchError."""
+    settings = get_settings()
+    token = settings.GITHUB_TOKEN or None
+    try:
+        _run_git_command(
+            ["fetch", "--no-tags", "--no-recurse-submodules", *fetch_args, remote],
+            cwd=repo_path,
+            token=token,
+            timeout_seconds=settings.GIT_CLONE_TIMEOUT_SECONDS,
+        )
+    except GitHubIngestionError as exc:
+        reason = sanitize_message(str(exc), token)[:300]
+        raise GitHistoryFetchError(
+            f"Unable to fetch the Git history needed to resolve the {label} commit '{ref}' "
+            f"from GitHub: {reason}"
+        ) from exc
+
+    if _directory_size_mb(repo_path) > settings.MAX_CLONE_SIZE_MB:
+        raise GitHistoryFetchError(
+            f"Fetching the Git history needed for the {label} commit '{ref}' would exceed the "
+            f"maximum allowed repository size of {settings.MAX_CLONE_SIZE_MB} MB. "
+            "Specify a more recent base commit."
+        )
+
+
+def _fetch_specific_commit(repo_path: Path, remote: str, sha: str) -> None:
+    """Best-effort fetch of a single commit by full SHA (works across branches on GitHub)."""
+    settings = get_settings()
+    token = settings.GITHUB_TOKEN or None
+    try:
+        _run_git_command(
+            ["fetch", "--no-tags", "--no-recurse-submodules", "--depth=1", remote, sha],
+            cwd=repo_path,
+            token=token,
+            timeout_seconds=settings.GIT_CLONE_TIMEOUT_SECONDS,
+        )
+    except GitHubIngestionError:
+        # Fall back to unshallowing, which gives a definitive answer on existence.
+        return
+
+
+def _ensure_commit_available(repo_path: Path, ref: str, label: str) -> None:
+    """Make sure ref resolves to a commit, fetching history from GitHub when the clone is shallow.
+
+    Order of attempts (each only when the previous one did not make the commit available):
+      1. Already present locally -> nothing to do.
+      2. Ancestry refs (e.g. <sha>~1): deepen the shallow clone by exactly the needed depth.
+      3. Full commit SHA: fetch just that commit.
+      4. Unshallow the existing clone (no delete/re-clone).
+    If the commit is still missing, it genuinely does not exist and a clear error is raised.
+    """
+    if _git_commit_exists(repo_path, ref):
+        return
+
+    if _is_shallow_repository(repo_path):
+        remote = _validated_origin_remote(repo_path)
+
+        depth = _ancestry_depth(ref)
+        if depth is not None and 0 < depth <= _MAX_DEEPEN_DEPTH:
+            _fetch_history(repo_path, remote, [f"--deepen={depth}"], ref, label)
+            if _git_commit_exists(repo_path, ref):
+                return
+        elif _FULL_SHA_RE.match(ref.lower()):
+            _fetch_specific_commit(repo_path, remote, ref.lower())
+            if _git_commit_exists(repo_path, ref):
+                return
+
+        if _is_shallow_repository(repo_path):
+            _fetch_history(repo_path, remote, ["--unshallow"], ref, label)
+            if _git_commit_exists(repo_path, ref):
+                return
+
+    raise CommitNotFoundError(
+        f"The {label} commit '{ref}' does not exist in the repository's Git history. "
+        "Verify the commit SHA or ref name."
+    )
+
+
+def _resolve_commit_sha(repo_path: Path, ref: str) -> str:
+    """Resolve an already-validated ref to a full commit SHA."""
+    sha = _run_git_command(["rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"], cwd=repo_path).stdout.strip()
+    if not _FULL_SHA_RE.match(sha):
+        raise GitHistoryUnavailableError(f"Unable to resolve commit '{ref}' to a commit SHA.")
+    return sha
+
+
 def analyze_git_repository_changes(
     repo_path: Path,
     base_commit: str | None = None,
     target_commit: str = "HEAD",
     max_file_size_bytes: int | None = None,
 ) -> tuple[list[FileDiffResult], dict[str, Any], list[dict[str, str]], str, str]:
-    """Analyze changes between base_commit and target_commit in a local Git repository."""
-    if not _git_commit_exists(repo_path, target_commit):
-        raise GitHistoryUnavailableError(f"Target commit '{target_commit}' is unavailable.")
+    """Analyze changes between base_commit and target_commit in a local Git repository.
 
-    resolved_target = _run_git_command(["rev-parse", target_commit], cwd=repo_path).stdout.strip()
-    effective_base = base_commit or f"{resolved_target}~1"
-    if not _git_commit_exists(repo_path, effective_base):
-        raise GitHistoryUnavailableError(
-            "Required base commit is unavailable in Git history (repository may be a shallow clone)."
-        )
-    resolved_base = _run_git_command(["rev-parse", effective_base], cwd=repo_path).stdout.strip()
+    Shallow clones are transparently extended with only the history required for the
+    comparison. Raises GitHistoryUnavailableError (or a subclass) before any diff work if
+    either commit cannot be made available.
+    """
+    target_ref = _validate_commit_ref(target_commit, "target")
+    base_ref = _validate_commit_ref(base_commit, "base") if base_commit is not None else None
+
+    _ensure_commit_available(repo_path, target_ref, "target")
+    resolved_target = _resolve_commit_sha(repo_path, target_ref)
+
+    if base_ref is None:
+        default_base = f"{resolved_target}~1"
+        try:
+            _ensure_commit_available(repo_path, default_base, "base")
+        except CommitNotFoundError as exc:
+            raise GitHistoryUnavailableError(
+                f"Target commit {resolved_target[:12]} has no parent commit (it is the first "
+                "commit in the repository history), so there is no default base to compare "
+                "against. Specify an explicit base commit."
+            ) from exc
+        resolved_base = _resolve_commit_sha(repo_path, default_base)
+    else:
+        _ensure_commit_available(repo_path, base_ref, "base")
+        resolved_base = _resolve_commit_sha(repo_path, base_ref)
 
     diff_proc = _run_git_command(
         ["diff", "--name-status", "-M", resolved_base, resolved_target],

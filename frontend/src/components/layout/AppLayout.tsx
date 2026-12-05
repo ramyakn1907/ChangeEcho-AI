@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { NavLink, Outlet, useLocation } from 'react-router-dom';
+import React, { useEffect, useState } from 'react';
+import { Link, NavLink, Outlet, matchPath, useLocation } from 'react-router-dom';
 import {
   Activity,
   BarChart3,
@@ -21,21 +21,24 @@ import { IconButton } from '../common/IconButton';
 import { StatusIndicator } from '../common/StatusIndicator';
 import { Tooltip } from '../common/Tooltip';
 import { SearchInput } from '../forms/SearchInput';
+import { parseAnalysisId } from '../../features/analysis/AnalysisRouteGuard';
 
 interface NavItem {
   to: string;
   label: string;
   icon: typeof Activity;
   end?: boolean;
+  /** Analysis-scoped sub-route; the link is resolved against a real analysis ID at render. */
+  analysisSection?: string;
 }
 
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Overview', icon: Activity, end: true },
   { to: '/repositories', label: 'Repositories', icon: GitBranch },
-  { to: '/analysis/1/dependencies', label: 'Dependency Graph', icon: Network },
-  { to: '/analysis/1/impact', label: 'Impact Analysis', icon: Sparkles },
-  { to: '/analysis/1/tests', label: 'Test Discovery', icon: FlaskConical },
-  { to: '/analysis/1/executions', label: 'Test Execution', icon: PlayCircle },
+  { to: '/analysis', label: 'Dependency Graph', icon: Network, analysisSection: 'dependencies' },
+  { to: '/analysis', label: 'Impact Analysis', icon: Sparkles, analysisSection: 'impact' },
+  { to: '/analysis', label: 'Test Discovery', icon: FlaskConical, analysisSection: 'tests' },
+  { to: '/analysis', label: 'Test Execution', icon: PlayCircle, analysisSection: 'executions' },
   { to: '/analytics', label: 'Execution Analytics', icon: BarChart3 },
   { to: '/evidence', label: 'Evidence Reports', icon: ShieldCheck },
 ];
@@ -50,6 +53,7 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.includes('/executions')) return 'Test Execution';
   if (pathname.includes('/report')) return 'Analysis Report';
   if (pathname.startsWith('/analysis/')) return 'Analysis Overview';
+  if (pathname === '/analysis') return 'Select Analysis';
   if (pathname === '/analytics') return 'Execution Analytics';
   if (pathname === '/evidence') return 'Evidence Reports';
   return 'Not Found';
@@ -70,35 +74,89 @@ export const AppLayout: React.FC<AppLayoutProps> = ({
   const location = useLocation();
   const pageTitle = resolvePageTitle(location.pathname);
 
+  // Analysis-scoped links use the analysis in the URL, else the last one viewed this session.
+  // With no known analysis they open the selector instead of guessing an ID.
+  const routeMatch = matchPath({ path: '/analysis/:analysisId/*' }, location.pathname);
+  const currentAnalysisId = parseAnalysisId(routeMatch?.params.analysisId);
+  const [lastAnalysisId, setLastAnalysisId] = useState<number | null>(null);
+  useEffect(() => {
+    if (currentAnalysisId !== null) setLastAnalysisId(currentAnalysisId);
+  }, [currentAnalysisId]);
+  const activeAnalysisId = currentAnalysisId ?? lastAnalysisId;
+  const selectorSection = location.pathname === '/analysis'
+    ? new URLSearchParams(location.search).get('section')
+    : null;
+
+  const resolveNavTarget = (item: NavItem): string => {
+    if (!item.analysisSection) return item.to;
+    return activeAnalysisId !== null
+      ? `/analysis/${activeAnalysisId}/${item.analysisSection}`
+      : `/analysis?section=${item.analysisSection}`;
+  };
+
+  const isAnalysisItemActive = (item: NavItem): boolean => {
+    if (!item.analysisSection) return false;
+    if (selectorSection !== null) return selectorSection === item.analysisSection;
+    const sectionMatch = matchPath(
+      { path: `/analysis/:analysisId/${item.analysisSection}` },
+      location.pathname,
+    );
+    return sectionMatch !== null;
+  };
+
+  const navLinkClass = (isActive: boolean, isCollapsed: boolean) =>
+    `flex items-center gap-2.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+      isActive
+        ? 'border-indigo-500/30 bg-indigo-500/15 text-indigo-300'
+        : 'border-transparent text-slate-400 hover:bg-slate-900 hover:text-slate-200'
+    } ${isCollapsed ? 'justify-center px-2' : ''}`;
+
   const renderNavLinks = (isCollapsed: boolean, onNavigate?: () => void) => (
     <nav aria-label="Primary navigation" className="space-y-1">
-      {NAV_ITEMS.map(({ to, label, icon: Icon, end }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={end}
-          onClick={onNavigate}
-          aria-label={label}
-          className={({ isActive }) =>
-            `flex items-center gap-2.5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
-              isActive
-                ? 'border-indigo-500/30 bg-indigo-500/15 text-indigo-300'
-                : 'border-transparent text-slate-400 hover:bg-slate-900 hover:text-slate-200'
-            } ${isCollapsed ? 'justify-center px-2' : ''}`
-          }
-        >
-          {isCollapsed ? (
-            <Tooltip content={label}>
-              <Icon className="h-4 w-4 shrink-0" />
-            </Tooltip>
-          ) : (
-            <>
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="truncate">{label}</span>
-            </>
-          )}
-        </NavLink>
-      ))}
+      {NAV_ITEMS.map((item) => {
+        const { label, icon: Icon, end } = item;
+        const content = isCollapsed ? (
+          <Tooltip content={label}>
+            <Icon className="h-4 w-4 shrink-0" />
+          </Tooltip>
+        ) : (
+          <>
+            <Icon className="h-4 w-4 shrink-0" />
+            <span className="truncate">{label}</span>
+          </>
+        );
+
+        if (item.analysisSection !== undefined) {
+          // NavLink matches on pathname only, which cannot tell /analysis?section=a from
+          // ?section=b, so analysis-scoped items compute their own active state.
+          const active = isAnalysisItemActive(item);
+          return (
+            <Link
+              key={label}
+              to={resolveNavTarget(item)}
+              onClick={onNavigate}
+              aria-label={label}
+              aria-current={active ? 'page' : undefined}
+              className={navLinkClass(active, isCollapsed)}
+            >
+              {content}
+            </Link>
+          );
+        }
+
+        return (
+          <NavLink
+            key={label}
+            to={item.to}
+            end={end}
+            onClick={onNavigate}
+            aria-label={label}
+            className={({ isActive }) => navLinkClass(isActive, isCollapsed)}
+          >
+            {content}
+          </NavLink>
+        );
+      })}
     </nav>
   );
 

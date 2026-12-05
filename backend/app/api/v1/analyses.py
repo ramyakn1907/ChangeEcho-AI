@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models import (
@@ -19,6 +20,8 @@ from app.db.models import (
 )
 from app.db.session import get_db
 from app.schemas.diff import (
+    AnalysisListResponse,
+    AnalysisSummaryResponse,
     AnalyzeChangesRequest,
     ChangedLineResponse,
     ChangedSymbolResponse,
@@ -31,6 +34,7 @@ from app.services.diff_service import (
     BaselineSnapshotMissingError,
     DiffAnalysisError,
     FileDiffResult,
+    GitHistoryFetchError,
     GitHistoryUnavailableError,
     analyze_git_repository_changes,
     analyze_repository_changes,
@@ -151,6 +155,109 @@ def _build_analysis_response(analysis: Analysis) -> DiffAnalysisResponse:
     )
 
 
+def _record_change_detection_stages(
+    analysis: Analysis,
+    started_at: datetime,
+    payload: AnalyzeChangesRequest,
+) -> None:
+    """Record pipeline stage state for a direct change analysis.
+
+    Only readiness validation and diff analysis actually ran, so exactly those two stages are
+    marked completed; downstream stages stay pending and progress uses the pipeline's own
+    formula. The UI therefore never shows a completed analysis as 0% or as fully processed.
+    """
+    # Local import: orchestration_service imports from this module.
+    from app.services.orchestration_service import (
+        StageStatus,
+        _calculate_progress,
+        create_initial_pipeline_state,
+    )
+
+    finished_at = datetime.now(timezone.utc)
+    state = create_initial_pipeline_state(
+        {
+            "base_commit": payload.base_commit,
+            "target_commit": payload.target_commit,
+            "baseline_repository_id": payload.baseline_repository_id,
+            "include_unchanged": payload.include_unchanged,
+            "source": "analyze_changes",
+        }
+    )
+    for stage in state["stages"]:
+        if stage["stage_name"] in {"validate_readiness", "diff_analysis"}:
+            stage["status"] = StageStatus.COMPLETED.value
+            stage["started_at"] = started_at.isoformat()
+            stage["completed_at"] = finished_at.isoformat()
+            stage["duration_seconds"] = round((finished_at - started_at).total_seconds(), 3)
+    analysis.pipeline_state_json = state
+    analysis.current_stage = None
+    analysis.progress_percentage = _calculate_progress(state["stages"])
+
+
+@router.get(
+    "/analyses",
+    response_model=AnalysisListResponse,
+    status_code=status.HTTP_200_OK,
+    summary="List analyses",
+    description="List persisted analyses, newest first, optionally filtered by repository and status.",
+    responses={404: {"description": "Repository not found (when repository_id is supplied)."}},
+)
+def list_analyses_endpoint(
+    repository_id: int | None = Query(default=None, ge=1),
+    status_filter: AnalysisStatus | None = Query(default=None, alias="status"),
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=20, ge=1, le=100),
+    db: Session = Depends(get_db),
+) -> AnalysisListResponse:
+    """Return analysis summaries so the UI can navigate using real, persisted analysis IDs."""
+    if repository_id is not None:
+        try:
+            get_repository_by_id(db, repository_id)
+        except RepositoryNotFoundError as exc:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    filters = []
+    if repository_id is not None:
+        filters.append(Analysis.repository_id == repository_id)
+    if status_filter is not None:
+        filters.append(Analysis.status == status_filter)
+    total = int(db.execute(select(func.count(Analysis.id)).where(*filters)).scalar_one())
+
+    file_counts = (
+        select(ChangedFile.analysis_id, func.count(ChangedFile.id).label("file_count"))
+        .group_by(ChangedFile.analysis_id)
+        .subquery()
+    )
+    rows = db.execute(
+        select(Analysis, Repository.name, func.coalesce(file_counts.c.file_count, 0))
+        .join(Repository, Repository.id == Analysis.repository_id)
+        .outerjoin(file_counts, file_counts.c.analysis_id == Analysis.id)
+        .where(*filters)
+        .order_by(Analysis.id.desc())
+        .offset(skip)
+        .limit(limit)
+    ).all()
+
+    items = [
+        AnalysisSummaryResponse(
+            analysis_id=analysis.id,
+            repository_id=analysis.repository_id,
+            repository_name=repo_name,
+            status=analysis.status,
+            base_commit=analysis.base_commit,
+            target_commit=analysis.target_commit,
+            current_stage=analysis.current_stage,
+            progress_percentage=analysis.progress_percentage or 0.0,
+            changed_file_count=int(file_count),
+            started_at=analysis.started_at,
+            completed_at=analysis.completed_at,
+            created_at=analysis.created_at,
+        )
+        for analysis, repo_name, file_count in rows
+    ]
+    return AnalysisListResponse(total=total, skip=skip, limit=limit, items=items)
+
+
 @router.post(
     "/repositories/{repository_id}/analyze-changes",
     response_model=DiffAnalysisResponse,
@@ -160,8 +267,8 @@ def _build_analysis_response(analysis: Analysis) -> DiffAnalysisResponse:
     responses={
         400: {"description": "Missing baseline snapshot or invalid repository state."},
         404: {"description": "Repository or baseline repository not found."},
-        422: {"description": "Required Git history unavailable (e.g., shallow clone)."},
-        502: {"description": "Failed to clone GitHub repository for diff analysis."},
+        422: {"description": "Invalid commit reference, or the requested commit does not exist."},
+        502: {"description": "Failed to clone the repository or fetch the Git history needed for comparison."},
     },
 )
 def analyze_repository_changes_endpoint(
@@ -169,23 +276,20 @@ def analyze_repository_changes_endpoint(
     payload: AnalyzeChangesRequest = AnalyzeChangesRequest(),
     db: Session = Depends(get_db),
 ) -> DiffAnalysisResponse:
-    """Create an Analysis record, run diff + AST analysis, and persist results."""
+    """Validate the comparison, run diff + AST analysis, then persist an Analysis record.
+
+    The Analysis record is created only after the comparison has been validated and the diff
+    computed, so an invalid comparison (missing baseline, unavailable commit, fetch failure)
+    never leaves an empty or failed Analysis behind.
+    """
     try:
         repository: Repository = get_repository_by_id(db, repository_id)
     except RepositoryNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 
-    now = datetime.now(timezone.utc)
-    analysis = Analysis(
-        repository_id=repository.id,
-        status=AnalysisStatus.RUNNING,
-        base_commit=payload.base_commit,
-        target_commit=payload.target_commit,
-        started_at=now,
-    )
-    db.add(analysis)
-    db.commit()
-    db.refresh(analysis)
+    started_at = datetime.now(timezone.utc)
+    base_commit_value: str | None = payload.base_commit
+    target_commit_value: str = payload.target_commit
 
     cloned_path: Path | None = None
     try:
@@ -221,12 +325,12 @@ def analyze_repository_changes_endpoint(
                 new_snapshot=new_snapshot,
                 include_unchanged=payload.include_unchanged,
             )
-            analysis.base_commit = (
+            base_commit_value = (
                 f"zip:{payload.baseline_repository_id}"
                 if payload.baseline_repository_id is not None
                 else "zip:baseline"
             )
-            analysis.target_commit = f"zip:{repository.id}"
+            target_commit_value = f"zip:{repository.id}"
         else:
             if not repository.repository_url:
                 raise HTTPException(
@@ -244,37 +348,18 @@ def analyze_repository_changes_endpoint(
                     target_commit=payload.target_commit,
                 )
             )
-            analysis.base_commit = resolved_base
-            analysis.target_commit = resolved_target
-
-        _persist_analysis_results(db, analysis, file_results, stats, warnings)
-        analysis.status = AnalysisStatus.COMPLETED
-        analysis.completed_at = datetime.now(timezone.utc)
-        db.commit()
-        db.refresh(analysis)
-        return _build_analysis_response(analysis)
-    except HTTPException:
-        analysis.status = AnalysisStatus.FAILED
-        analysis.completed_at = datetime.now(timezone.utc)
-        db.commit()
-        raise
+            base_commit_value = resolved_base
+            target_commit_value = resolved_target
     except BaselineSnapshotMissingError as exc:
-        analysis.status = AnalysisStatus.FAILED
-        analysis.completed_at = datetime.now(timezone.utc)
-        db.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+    except GitHistoryFetchError as exc:
+        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
     except GitHistoryUnavailableError as exc:
-        analysis.status = AnalysisStatus.FAILED
-        analysis.completed_at = datetime.now(timezone.utc)
-        db.commit()
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(exc),
         ) from exc
     except (GitHubIngestionError, DiffAnalysisError) as exc:
-        analysis.status = AnalysisStatus.FAILED
-        analysis.completed_at = datetime.now(timezone.utc)
-        db.commit()
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Failed to analyze repository changes.",
@@ -282,6 +367,29 @@ def analyze_repository_changes_endpoint(
     finally:
         if cloned_path is not None:
             cleanup_repository_workspace(cloned_path.parent)
+
+    # Persist the Analysis and all of its results in a single transaction: either a complete
+    # analysis is committed, or (on any persistence error) nothing is.
+    analysis = Analysis(
+        repository_id=repository.id,
+        status=AnalysisStatus.RUNNING,
+        base_commit=base_commit_value,
+        target_commit=target_commit_value,
+        started_at=started_at,
+    )
+    try:
+        db.add(analysis)
+        db.flush()
+        _persist_analysis_results(db, analysis, file_results, stats, warnings)
+        _record_change_detection_stages(analysis, started_at, payload)
+        analysis.status = AnalysisStatus.COMPLETED
+        analysis.completed_at = datetime.now(timezone.utc)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    db.refresh(analysis)
+    return _build_analysis_response(analysis)
 
 
 @router.get(

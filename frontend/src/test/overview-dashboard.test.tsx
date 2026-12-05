@@ -1,10 +1,16 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { OverviewPage } from '../features/dashboard/OverviewPage';
 import { analysisService } from '../services/analysis-service';
 import { analyticsService } from '../services/analytics-service';
 import { repositoryService } from '../services/repository-service';
+
+const emptyAnalysisList = (total: number) => ({ total, skip: 0, limit: 1, items: [] });
+
+function metricCard(label: string): HTMLElement {
+  return screen.getByText(label).closest('div')!.parentElement!;
+}
 
 describe('OverviewPage dashboard states and API integration', () => {
   afterEach(() => {
@@ -38,6 +44,7 @@ describe('OverviewPage dashboard states and API integration', () => {
       skip: 0,
       limit: 20,
     });
+    vi.spyOn(analysisService, 'listAnalyses').mockResolvedValue(emptyAnalysisList(0));
 
     render(
       <MemoryRouter>
@@ -48,8 +55,10 @@ describe('OverviewPage dashboard states and API integration', () => {
     await waitFor(() => {
       expect(screen.getByText('No repositories registered yet')).toBeInTheDocument();
     });
-    expect(screen.getByText('0')).toBeInTheDocument();
-    expect(screen.getAllByText('Unavailable').length).toBeGreaterThanOrEqual(5);
+    expect(within(metricCard('Total Repositories')).getByText('0')).toBeInTheDocument();
+    expect(within(metricCard('Total Analyses')).getByText('0')).toBeInTheDocument();
+    // Per-analysis metrics and flaky tests (no repository) remain honestly unavailable.
+    expect(screen.getAllByText('Unavailable').length).toBeGreaterThanOrEqual(4);
   });
 
   it('displays error state when backend API fails', async () => {
@@ -96,6 +105,9 @@ describe('OverviewPage dashboard states and API integration', () => {
       total: 2,
       items: [],
     });
+    vi.spyOn(analysisService, 'listAnalyses').mockImplementation(async ({ status } = {}) =>
+      emptyAnalysisList(status === 'running' ? 0 : 3),
+    );
 
     render(
       <MemoryRouter>
@@ -106,7 +118,9 @@ describe('OverviewPage dashboard states and API integration', () => {
     await waitFor(() => {
       expect(screen.getByText('demo-repo')).toBeInTheDocument();
     });
-    expect(screen.getByText('1')).toBeInTheDocument();
-    expect(screen.getByText('2')).toBeInTheDocument();
+    expect(within(metricCard('Total Repositories')).getByText('1')).toBeInTheDocument();
+    expect(within(metricCard('Potential Flaky Tests')).getByText('2')).toBeInTheDocument();
+    expect(within(metricCard('Total Analyses')).getByText('3')).toBeInTheDocument();
+    expect(within(metricCard('Active Analyses')).getByText('0')).toBeInTheDocument();
   });
 });

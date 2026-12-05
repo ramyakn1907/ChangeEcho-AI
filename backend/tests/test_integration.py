@@ -54,7 +54,8 @@ def test_repository_crud_and_missing_analysis_404s(integration_client: TestClien
         "/api/v1/repositories/",
         json={
             "name": "integration-repo",
-            "url": "https://github.com/example/integration-repo",
+            "source_type": "github",
+            "repository_url": "https://github.com/example/integration-repo",
             "default_branch": "main",
         },
     )
@@ -62,9 +63,9 @@ def test_repository_crud_and_missing_analysis_404s(integration_client: TestClien
     repo = create_resp.json()
     repo_id = repo["id"]
 
-    list_resp = integration_client.get("/api/v1/repositories/?skip=0&limit=200")
+    list_resp = integration_client.get("/api/v1/repositories/?skip=0&limit=100")
     assert list_resp.status_code == 200
-    assert any(r["id"] == repo_id for r in list_resp.json())
+    assert any(r["id"] == repo_id for r in list_resp.json()["items"])
 
     detail_resp = integration_client.get(f"/api/v1/repositories/{repo_id}")
     assert detail_resp.status_code == 200

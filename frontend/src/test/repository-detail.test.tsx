@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RepositoryDetailPage } from '../features/repositories/RepositoryDetailPage';
+import { analysisService } from '../services/analysis-service';
 import { repositoryService } from '../services/repository-service';
 import type { Repository } from '../types/models';
 
@@ -44,7 +45,7 @@ describe('RepositoryDetailPage', () => {
     vi.restoreAllMocks();
   });
 
-  it('loads repository details, displays Overview metadata, filters Files tab, and shows honest Analysis History state', async () => {
+  it('loads repository details, displays Overview metadata, filters Files tab, and lists real Analysis History', async () => {
     vi.spyOn(repositoryService, 'getById').mockResolvedValue(githubRepository);
     vi.spyOn(repositoryService, 'getMetadata').mockResolvedValue({
       repository_name: 'changeecho-core',
@@ -98,10 +99,32 @@ describe('RepositoryDetailPage', () => {
     expect(screen.getByText('README.md')).toBeInTheDocument();
     expect(screen.queryByText('app/main.py')).not.toBeInTheDocument();
 
+    const listSpy = vi.spyOn(analysisService, 'listAnalyses').mockResolvedValue({
+      total: 1,
+      skip: 0,
+      limit: 50,
+      items: [
+        {
+          analysis_id: 42,
+          repository_id: 1,
+          repository_name: 'changeecho-core',
+          status: 'completed',
+          base_commit: 'a'.repeat(40),
+          target_commit: 'b'.repeat(40),
+          current_stage: null,
+          progress_percentage: 28.57,
+          changed_file_count: 3,
+          started_at: '2026-12-01T10:00:00Z',
+          completed_at: '2026-12-01T10:00:05Z',
+          created_at: '2026-12-01T10:00:00Z',
+        },
+      ],
+    });
     fireEvent.click(screen.getByRole('button', { name: /analysis history/i }));
-    expect(
-      await screen.findByText(/repository analysis history unavailable/i),
-    ).toBeInTheDocument();
+    const link = await screen.findByRole('link', { name: /Analysis #42/ });
+    expect(link).toHaveAttribute('href', '/analysis/42');
+    expect(screen.getByText(/3 changed files/)).toBeInTheDocument();
+    expect(listSpy).toHaveBeenCalledWith(expect.objectContaining({ repositoryId: 1 }));
   });
 
   it('renders error state when repository cannot be loaded', async () => {

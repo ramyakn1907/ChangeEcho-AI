@@ -1,5 +1,7 @@
 import { apiClient } from './api-client';
 import type {
+  AnalysisListResponse,
+  AnalysisStatus,
   AnalyzeChangesRequest,
   CompleteAnalysisResponse,
   DiffAnalysisResponse,
@@ -10,7 +12,23 @@ import type {
   SandboxHealthStatus,
 } from '../types/models';
 
+export interface ListAnalysesParams {
+  repositoryId?: number;
+  status?: AnalysisStatus;
+  skip?: number;
+  limit?: number;
+  signal?: AbortSignal;
+}
+
 export const analysisService = {
+  /** List persisted analyses (newest first). Use returned IDs; never assume an analysis ID. */
+  listAnalyses: ({ repositoryId, status, skip = 0, limit = 20, signal }: ListAnalysesParams = {}) => {
+    const search = new URLSearchParams({ skip: String(skip), limit: String(limit) });
+    if (repositoryId !== undefined) search.set('repository_id', String(repositoryId));
+    if (status) search.set('status', status);
+    return apiClient.get<AnalysisListResponse>(`/api/v1/analyses?${search.toString()}`, { signal });
+  },
+
   getHealth: () => apiClient.get<HealthStatus>('/api/v1/health'),
 
   getSandboxHealth: () => apiClient.get<SandboxHealthStatus>('/api/v1/health/sandbox'),
@@ -30,8 +48,12 @@ export const analysisService = {
   getStatistics: (analysisId: number) =>
     apiClient.get<DiffStatistics>(`/api/v1/analyses/${analysisId}/statistics`),
 
-  getStatus: (analysisId: number) =>
-    apiClient.get<PipelineStatusResponse>(`/api/v1/analyses/${analysisId}/status`),
+  getStatus: (analysisId: number, signal?: AbortSignal) => {
+    const path = `/api/v1/analyses/${analysisId}/status`;
+    return signal
+      ? apiClient.get<PipelineStatusResponse>(path, { signal })
+      : apiClient.get<PipelineStatusResponse>(path);
+  },
 
   getComplete: (analysisId: number, limit = 100, offset = 0) =>
     apiClient.get<CompleteAnalysisResponse>(

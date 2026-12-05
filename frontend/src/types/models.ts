@@ -2,6 +2,7 @@ export type AnalysisStatus =
   | 'pending'
   | 'running'
   | 'completed'
+  | 'partially_completed'
   | 'failed'
   | string;
 
@@ -202,6 +203,28 @@ export interface DiffAnalysisResponse {
   statistics: DiffStatistics;
   files: FileChange[];
   warnings: DiffWarning[];
+}
+
+export interface AnalysisSummary {
+  analysis_id: number;
+  repository_id: number;
+  repository_name?: string | null;
+  status: AnalysisStatus;
+  base_commit?: string | null;
+  target_commit?: string | null;
+  current_stage?: string | null;
+  progress_percentage: number;
+  changed_file_count: number;
+  started_at?: string | null;
+  completed_at?: string | null;
+  created_at?: string | null;
+}
+
+export interface AnalysisListResponse {
+  total: number;
+  skip: number;
+  limit: number;
+  items: AnalysisSummary[];
 }
 
 export interface StageExecution {

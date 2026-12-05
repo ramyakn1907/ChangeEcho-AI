@@ -25,6 +25,8 @@ export const OverviewPage: React.FC = () => {
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [totalRepos, setTotalRepos] = useState<number | null>(null);
   const [flakyCount, setFlakyCount] = useState<number | null>(null);
+  const [totalAnalyses, setTotalAnalyses] = useState<number | null>(null);
+  const [activeAnalyses, setActiveAnalyses] = useState<number | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -40,6 +42,13 @@ export const OverviewPage: React.FC = () => {
       setRepositories(repoRes.items);
       setTotalRepos(repoRes.total);
 
+      const [allRes, runningRes] = await Promise.allSettled([
+        analysisService.listAnalyses({ limit: 1 }),
+        analysisService.listAnalyses({ status: 'running', limit: 1 }),
+      ]);
+      setTotalAnalyses(allRes.status === 'fulfilled' ? allRes.value.total : null);
+      setActiveAnalyses(runningRes.status === 'fulfilled' ? runningRes.value.total : null);
+
       if (repoRes.items.length > 0) {
         try {
           const flakyRes = await analyticsService.getFlakyTests(repoRes.items[0].id);
@@ -54,6 +63,8 @@ export const OverviewPage: React.FC = () => {
       setHealth(null);
       setTotalRepos(null);
       setFlakyCount(null);
+      setTotalAnalyses(null);
+      setActiveAnalyses(null);
       setError(err instanceof Error ? err.message : 'Unable to reach backend API');
     } finally {
       setLoading(false);
@@ -96,18 +107,18 @@ export const OverviewPage: React.FC = () => {
         />
         <MetricCard
           label="Total Analyses"
-          value={null}
+          value={totalAnalyses}
           loading={loading}
-          unavailable={!loading}
-          helperText="Select a repository to view analyses"
+          unavailable={!loading && totalAnalyses === null}
+          helperText="From GET /api/v1/analyses"
           icon={<Layers className="h-4 w-4" />}
         />
         <MetricCard
           label="Active Analyses"
-          value={null}
+          value={activeAnalyses}
           loading={loading}
-          unavailable={!loading}
-          helperText="No global active-analysis endpoint"
+          unavailable={!loading && activeAnalyses === null}
+          helperText="Analyses with status 'running'"
           icon={<Activity className="h-4 w-4" />}
         />
         <MetricCard

@@ -1,17 +1,39 @@
 """Application configuration loaded from environment variables."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import List
 
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+# backend/ directory. Relative paths (env files, SQLite database) are anchored here rather
+# than to the process working directory, so the API server, tests, and diagnostic scripts
+# started from any directory all read the same configuration and the same database file.
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+
+
+def _resolve_sqlite_url(url: str) -> str:
+    """Anchor a relative SQLite file URL (e.g. sqlite:///./changeecho.db) to BACKEND_DIR."""
+    prefix = "sqlite:///"
+    if not url.startswith(prefix):
+        return url
+    raw_path = url[len(prefix):]
+    if not raw_path or raw_path.startswith(":memory:") or raw_path.startswith("file:"):
+        return url
+    path_part, sep, query = raw_path.partition("?")
+    db_path = Path(path_part)
+    if db_path.is_absolute():
+        return url
+    return f"{prefix}{(BACKEND_DIR / db_path).resolve().as_posix()}{sep}{query}"
+
+
 class Settings(BaseSettings):
     """Centralized application settings."""
 
     model_config = SettingsConfigDict(
-        env_file=(".env", "../.env"),
+        env_file=(BACKEND_DIR / ".env", BACKEND_DIR.parent / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -60,6 +82,11 @@ class Settings(BaseSettings):
     SANDBOX_TMPFS_SIZE: str = "64m"
     SANDBOX_CLEANUP_CONTAINERS: bool = True
     DOCKER_BASE_URL: str = ""
+
+    @field_validator("DATABASE_URL", mode="after")
+    @classmethod
+    def anchor_sqlite_path(cls, value: str) -> str:
+        return _resolve_sqlite_url(value)
 
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod

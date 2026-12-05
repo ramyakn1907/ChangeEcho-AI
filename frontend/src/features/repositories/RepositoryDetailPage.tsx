@@ -7,13 +7,13 @@ import { PageHeader, SectionHeader } from '../../components/common/PageHeader';
 import { StatusIndicator } from '../../components/common/StatusIndicator';
 import {
   ConfirmationDialog,
-  EmptyState,
   ErrorState,
   SkeletonLoader,
 } from '../../components/feedback/FeedbackStates';
 import { ToastNotification, type ToastMessage } from '../../components/feedback/ToastNotification';
 import { repositoryService } from '../../services/repository-service';
 import type { DiscoveredFile, GitHubMetadata, Repository } from '../../types/models';
+import { AnalysisHistoryList } from '../analysis/AnalysisHistoryList';
 import { AnalyzeChangesDialog } from '../analysis/AnalyzeChangesDialog';
 import { RepositoryFileBrowser } from './RepositoryFileBrowser';
 
@@ -245,10 +245,7 @@ export const RepositoryDetailPage: React.FC = () => {
 
           {activeTab === 'analyses' && (
             <Card>
-              <EmptyState
-                title="Repository analysis history unavailable"
-                description="The backend does not expose a repository-scoped analysis history list endpoint. Use 'Analyze Changes' above to start a new analysis run."
-              />
+              <AnalysisHistoryList repositoryId={repo.id} />
             </Card>
           )}
         </>
