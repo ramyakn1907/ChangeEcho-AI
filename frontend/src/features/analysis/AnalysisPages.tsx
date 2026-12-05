@@ -1,30 +1,7 @@
 import React, { Suspense } from 'react';
-import { useParams } from 'react-router-dom';
 import { Card } from '../../components/common/Card';
 import { PageHeader } from '../../components/common/PageHeader';
 import { EmptyState, SkeletonLoader } from '../../components/feedback/FeedbackStates';
-
-const ScopedPlaceholder: React.FC<{ title: string; description: string }> = ({
-  title,
-  description,
-}) => {
-  const { analysisId } = useParams();
-  return (
-    <div className="space-y-6">
-      <PageHeader
-        title={analysisId ? `${title} (Analysis #${analysisId})` : title}
-        description={description}
-      />
-      <Card>
-        <EmptyState
-          title={`${title} workspace ready`}
-          description="Select an analysis run or trigger this stage from the backend API to inspect live data."
-        />
-      </Card>
-    </div>
-  );
-};
-
 import { AnalysisDetailPage } from './AnalysisDetailPage';
 import { ImpactAnalysisPage as LiveImpactAnalysisPage } from '../impact/ImpactAnalysisPage';
 import { TestDiscoveryPage as LiveTestDiscoveryPage } from '../tests/TestDiscoveryPage';
@@ -37,6 +14,18 @@ const LazyDependencyGraphPage = React.lazy(() =>
 const LazyExecutionAnalyticsPage = React.lazy(() =>
   import('../analytics/ExecutionAnalyticsPage').then((m) => ({
     default: m.ExecutionAnalyticsPage,
+  })),
+);
+
+const LazyAnalysisReportPage = React.lazy(() =>
+  import('../reports/AnalysisReportPage').then((m) => ({
+    default: m.AnalysisReportPage,
+  })),
+);
+
+const LazyEvidenceExplorerPage = React.lazy(() =>
+  import('../evidence/EvidenceExplorerPage').then((m) => ({
+    default: m.EvidenceExplorerPage,
   })),
 );
 
@@ -72,11 +61,28 @@ export const ExecutionAnalyticsPage: React.FC = () => (
   </Suspense>
 );
 
+export const AnalysisReportPage: React.FC = () => (
+  <Suspense
+    fallback={
+      <Card>
+        <SkeletonLoader lines={6} />
+      </Card>
+    }
+  >
+    <LazyAnalysisReportPage />
+  </Suspense>
+);
+
 export const EvidenceReportsPage: React.FC = () => (
-  <ScopedPlaceholder
-    title="Evidence & Reports"
-    description="Traceable evidence records and intelligent execution analysis reports."
-  />
+  <Suspense
+    fallback={
+      <Card>
+        <SkeletonLoader lines={6} />
+      </Card>
+    }
+  >
+    <LazyEvidenceExplorerPage />
+  </Suspense>
 );
 
 export const NotFoundPage: React.FC = () => (

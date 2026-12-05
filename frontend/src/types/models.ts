@@ -238,6 +238,7 @@ export interface CompleteAnalysisResponse {
   change_statistics: DiffStatistics;
   changed_files: FileChange[];
   total_changed_files: number;
+  graph_statistics?: GraphStatistics;
   warnings: Array<Record<string, unknown>>;
 }
 
@@ -1526,6 +1527,59 @@ export interface AnalyticsReportPersistedResponse {
   human_review_required: boolean;
   created_at: string;
   analytics: ExecutionAnalytics;
+}
+
+export interface AgentExecutionRecord {
+  id: number;
+  analysis_id: number;
+  agent_name: string;
+  agent_version: string;
+  execution_status: string;
+  input_metadata: Record<string, unknown>;
+  structured_output: Record<string, unknown>;
+  confidence_score: number;
+  warnings: string[];
+  errors: string[];
+  model_used?: string | null;
+  token_usage?: Record<string, unknown> | null;
+  execution_duration: number;
+  started_at?: string | null;
+  completed_at?: string | null;
+}
+
+export interface ConsolidatedAnalysisReport {
+  analysisId: number;
+  repository: Repository | null;
+  diffAnalysis: DiffAnalysisResponse | null;
+  pipelineStatus: PipelineStatusResponse | null;
+  completeAnalysis: CompleteAnalysisResponse | null;
+  impactAnalysis: ImpactAnalysisResponse | null;
+  riskReport: RiskReportResponse | null;
+  riskAssessment: RiskAssessmentReport | null;
+  evidenceAssessment: EvidenceAssessmentResponse | null;
+  testDiscoverySummary: TestDiscoverySummary | null;
+  testStrategy: TestStrategy | null;
+  generatedTestCases: GeneratedTestCasesResponse | null;
+  executions: TestExecution[];
+  agentExecutions: AgentExecutionRecord[];
+  flakyCandidates: FlakyTestCandidate[];
+}
+
+export interface AggregatedEvidenceItem {
+  evidence_id: string;
+  numeric_id?: number | null;
+  analysis_id: number;
+  finding_id: number;
+  affected_component: string;
+  affected_file_path?: string | null;
+  source_type: string;
+  source_reference: string;
+  content: string;
+  confidence: number;
+  classification: EvidenceStrength;
+  created_at?: string | null;
+  metadata: Record<string, unknown>;
+  issues: EvidenceIssue[];
 }
 
 export interface EvidenceRecord {

@@ -48,6 +48,7 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.includes('/impact')) return 'Impact Analysis';
   if (pathname.includes('/tests')) return 'Test Discovery & Prioritization';
   if (pathname.includes('/executions')) return 'Test Execution';
+  if (pathname.includes('/report')) return 'Analysis Report';
   if (pathname.startsWith('/analysis/')) return 'Analysis Overview';
   if (pathname === '/analytics') return 'Execution Analytics';
   if (pathname === '/evidence') return 'Evidence Reports';

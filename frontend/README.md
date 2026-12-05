@@ -81,6 +81,12 @@ npm run build
 - `RegressionIntelligencePanel` & `HistoricalComparisonPanel`: Display correlated regression patterns and repository-scoped historical comparisons (`POST /api/v1/repositories/{repository_id}/execution-analytics/compare`).
 - **Bundle & Code Splitting**: `DependencyGraphPage` (`@xyflow/react`) and `ExecutionAnalyticsPage` are lazy-loaded via `React.lazy` + `Suspense` so React Flow is isolated to its own chunk and not loaded on unrelated routes.
 
+## Consolidated Analysis Report & Evidence Explorer Architecture
+
+- `AnalysisReportPage` (`/analysis/:analysisId/report`, lazy-loaded): Consolidates `ExecutiveSummaryPanel`, `ChangeSummaryPanel`, `RiskSummaryPanel`, `TestQualitySummaryPanel`, `AgentInsightsPanel`, `ReportEvidencePanel`, and `ReportMetadataPanel` using verified backend endpoints.
+- **Client-Side Export**: Since no backend report export endpoint exists, `reportExport.ts` provides safe client-side **JSON** export and **HTML-escaped printable HTML** export (`escapeHtml`), never executing or injecting untrusted HTML.
+- `EvidenceExplorerPage` (`/evidence`, lazy-loaded): Aggregates per-finding evidence records, evidence quality classifications (`strong`, `moderate`, `weak`, `insufficient`, `conflicting`), and `EvidenceIssue` warnings with source-type (`GIT_SOURCE_CODE`, `AZURE_DEVOPS`, `DOCUMENTATION`), confidence range, and search filters.
+
 ## Routes
 
 - `/` — System Overview dashboard
@@ -94,7 +100,9 @@ npm run build
 - `/analysis/:analysisId/impact` — Impact, dependency reasoning, risk & evidence analysis
 - `/analysis/:analysisId/tests` — Test strategy, discovery, coverage gaps, prioritization & regression planning
 - `/analysis/:analysisId/executions` — Human approval, Docker readiness, execution orchestration, logs & results
+- `/analysis/:analysisId/report` — Consolidated analysis report & safe JSON/HTML export
 - `/analytics` — Historical execution analytics, flaky tests, reliability & regression comparison
+- `/evidence` — Evidence explorer, provenance, quality classifications & conflicts
 
 ## Integrated Endpoints
 
@@ -164,3 +172,5 @@ npm run build
 - `GET /api/v1/repositories/{repository_id}/test-reliability`
 - `GET /api/v1/repositories/{repository_id}/execution-trends`
 - `POST /api/v1/repositories/{repository_id}/execution-analytics/compare`
+- `GET /api/v1/analyses/{analysis_id}/agents`
+- `GET /api/v1/analyses/{analysis_id}/impact/{finding_id}/evidence`

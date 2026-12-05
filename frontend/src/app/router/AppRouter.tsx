@@ -4,6 +4,7 @@ import { AppLayout, type AppLayoutProps } from '../../components/layout/AppLayou
 import { AnalysisDetailPage } from '../../features/analysis/AnalysisDetailPage';
 import {
   AnalysisOverviewPage,
+  AnalysisReportPage,
   DependencyGraphPage,
   EvidenceReportsPage,
   ExecutionAnalyticsPage,
@@ -30,6 +31,7 @@ export const AppRoutes: React.FC<AppLayoutProps> = (layoutProps) => (
       <Route path="/analysis/:analysisId/impact" element={<ImpactAnalysisPage />} />
       <Route path="/analysis/:analysisId/tests" element={<TestDiscoveryPage />} />
       <Route path="/analysis/:analysisId/executions" element={<TestExecutionPage />} />
+      <Route path="/analysis/:analysisId/report" element={<AnalysisReportPage />} />
       <Route path="/analytics" element={<ExecutionAnalyticsPage />} />
       <Route path="/evidence" element={<EvidenceReportsPage />} />
       <Route path="*" element={<NotFoundPage />} />

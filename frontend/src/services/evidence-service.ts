@@ -1,5 +1,7 @@
 import { apiClient } from './api-client';
+import { impactService } from './impact-service';
 import type {
+  AggregatedEvidenceItem,
   AnalysisReport,
   EvidenceAssessmentResponse,
   EvidenceIssue,
@@ -48,4 +50,59 @@ export const evidenceService = {
 
   getEvidenceIssues: (analysisId: number) =>
     apiClient.get<EvidenceIssue[]>(`/api/v1/analyses/${analysisId}/evidence-issues`),
+
+  getAggregatedEvidence: async (
+    analysisId: number,
+  ): Promise<{
+    items: AggregatedEvidenceItem[];
+    assessment: EvidenceAssessmentResponse | null;
+    issues: EvidenceIssue[];
+  }> => {
+    const [impactRes, assessmentRes, issuesRes] = await Promise.allSettled([
+      impactService.getImpact(analysisId),
+      evidenceService.getEvidenceQuality(analysisId),
+      evidenceService.getEvidenceIssues(analysisId),
+    ]);
+
+    if (impactRes.status === 'rejected') {
+      throw impactRes.reason;
+    }
+
+    const assessment = assessmentRes.status === 'fulfilled' ? assessmentRes.value : null;
+    const issues = issuesRes.status === 'fulfilled' ? issuesRes.value : [];
+    const findings = impactRes.value.findings;
+
+    const evidencePerFinding = await Promise.allSettled(
+      findings.map((f) => impactService.getFindingEvidence(analysisId, f.id)),
+    );
+
+    const items: AggregatedEvidenceItem[] = [];
+    findings.forEach((finding, idx) => {
+      const evResult = evidencePerFinding[idx];
+      const records = evResult.status === 'fulfilled' ? evResult.value : [];
+      const quality = assessment?.assessments.find((a) => a.finding_id === finding.id);
+      const findingIssues = issues.filter((i) => i.finding_id === finding.id);
+
+      records.forEach((rec, recIdx) => {
+        items.push({
+          evidence_id: rec.id != null ? `EV-${rec.id}` : `EV-F${finding.id}-${recIdx + 1}`,
+          numeric_id: rec.id ?? null,
+          analysis_id: analysisId,
+          finding_id: finding.id,
+          affected_component: finding.affected_component,
+          affected_file_path: finding.affected_file_path,
+          source_type: rec.source_type,
+          source_reference: rec.source_reference,
+          content: rec.content,
+          confidence: rec.confidence,
+          classification: quality?.strength ?? (rec.confidence >= 80 ? 'strong' : rec.confidence >= 60 ? 'moderate' : 'weak'),
+          created_at: rec.created_at ?? null,
+          metadata: rec.metadata ?? {},
+          issues: findingIssues,
+        });
+      });
+    });
+
+    return { items, assessment, issues };
+  },
 };
