@@ -64,9 +64,13 @@ class Settings(BaseSettings):
     @field_validator("CORS_ORIGINS", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: str | List[str]) -> List[str]:
-        if isinstance(value, str):
-            return [origin.strip() for origin in value.split(",") if origin.strip()]
-        return value
+        origins = (
+            [origin.strip() for origin in value.split(",") if origin.strip()]
+            if isinstance(value, str)
+            else list(value)
+        )
+        # Never allow wildcard origin when allow_credentials=True in CORSMiddleware
+        return [origin for origin in origins if origin != "*"]
 
 
 @lru_cache

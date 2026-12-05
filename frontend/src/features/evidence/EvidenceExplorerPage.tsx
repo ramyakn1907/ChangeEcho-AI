@@ -13,10 +13,11 @@ import { EvidenceTable } from './EvidenceTable';
 
 export const EvidenceExplorerPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialAnalysisId = Number(searchParams.get('analysisId') ?? '1');
+  const rawAnalysisId = searchParams.get('analysisId');
+  const initialAnalysisId = rawAnalysisId ? Number(rawAnalysisId) : NaN;
 
   const [analysisIdInput, setAnalysisIdInput] = useState(
-    Number.isFinite(initialAnalysisId) && initialAnalysisId > 0 ? String(initialAnalysisId) : '1',
+    Number.isFinite(initialAnalysisId) && initialAnalysisId > 0 ? String(initialAnalysisId) : '',
   );
   const [items, setItems] = useState<AggregatedEvidenceItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -60,6 +61,8 @@ export const EvidenceExplorerPage: React.FC = () => {
   useEffect(() => {
     if (Number.isFinite(activeAnalysisId) && activeAnalysisId > 0) {
       void loadEvidence(activeAnalysisId);
+    } else {
+      setLoading(false);
     }
   }, [activeAnalysisId, loadEvidence]);
 

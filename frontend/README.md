@@ -2,6 +2,26 @@
 
 React + TypeScript + Vite + Tailwind CSS dashboard for ChangeEcho AI.
 
+## Local Full-Stack Integration & Smoke Test
+
+1. Configure `.env` from `.env.example` (ensure `CORS_ORIGINS=http://localhost:5173,http://127.0.0.1:5173` and `VITE_API_BASE_URL=http://127.0.0.1:8000`).
+2. Start the FastAPI backend:
+   ```powershell
+   cd backend
+   .\.venv\Scripts\Activate.ps1
+   python -m uvicorn app.main:app --reload
+   ```
+3. Start the Vite frontend in another terminal:
+   ```powershell
+   cd frontend
+   npm run dev
+   ```
+4. Verify in the browser (`http://localhost:5173`):
+   - Overview health badge reports `ok`
+   - `/repositories` loads and supports GitHub registration / ZIP upload
+   - Analysis routes (`/analysis/:id`, `/dependencies`, `/impact`, `/tests`, `/executions`, `/report`), `/analytics`, and `/evidence` load without CORS or console errors
+   - Stopping the backend triggers clean error states with retry buttons.
+
 ## Running the Frontend
 
 ```bash

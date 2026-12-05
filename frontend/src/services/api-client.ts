@@ -63,6 +63,39 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
   isMultipart?: boolean;
 }
 
+function formatBackendErrorMessage(status: number, detail: unknown, fallbackMessage?: string): string {
+  if (status >= 500) {
+    return typeof detail === 'string' && !detail.includes('Traceback')
+      ? detail
+      : `Server error (${status}): please retry or inspect backend logs.`;
+  }
+  if (status === 413) {
+    return typeof detail === 'string'
+      ? detail
+      : 'Uploaded payload exceeds the maximum allowed size.';
+  }
+  if (status === 429) {
+    return 'Too many requests. Please wait a moment and try again.';
+  }
+  if (typeof detail === 'string' && detail.trim().length > 0) {
+    return detail;
+  }
+  if (Array.isArray(detail)) {
+    const msgs = detail
+      .map((item) =>
+        item && typeof item === 'object' && 'msg' in item
+          ? String((item as { msg: unknown }).msg)
+          : '',
+      )
+      .filter(Boolean);
+    if (msgs.length > 0) return msgs.join('; ');
+  }
+  if (fallbackMessage && fallbackMessage.trim().length > 0) {
+    return fallbackMessage;
+  }
+  return `API request failed with status ${status}`;
+}
+
 export async function apiRequest<T>(
   path: string,
   options: RequestOptions = {},
@@ -72,8 +105,22 @@ export async function apiRequest<T>(
   const url = `${baseUrl}${normalizedPath}`;
 
   const controller = new AbortController();
+  let timedOut = false;
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  const callerSignal = options.signal;
+  const onCallerAbort = () => controller.abort();
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      clearTimeout(timer);
+      throw new ApiClientError({ status: 499, message: 'Request cancelled.' });
+    }
+    callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+  }
 
   const headers = new Headers(options.headers);
   headers.set('Accept', 'application/json');
@@ -98,21 +145,19 @@ export async function apiRequest<T>(
 
     if (!response.ok) {
       let detail: unknown = undefined;
-      let message = `API request failed with status ${response.status}`;
+      let rawMessage: string | undefined;
       try {
         const parsed = (await response.json()) as { detail?: unknown; message?: string };
         detail = parsed.detail ?? parsed;
-        if (typeof parsed.detail === 'string') {
-          message = parsed.detail;
-        } else if (typeof parsed.message === 'string') {
-          message = parsed.message;
+        if (typeof parsed.message === 'string') {
+          rawMessage = parsed.message;
         }
       } catch {
         // Ignore non-JSON error bodies
       }
       throw new ApiClientError({
         status: response.status,
-        message,
+        message: formatBackendErrorMessage(response.status, detail, rawMessage),
         detail,
       });
     }
@@ -121,11 +166,22 @@ export async function apiRequest<T>(
       return undefined as T;
     }
 
-    return (await response.json()) as T;
+    try {
+      return (await response.json()) as T;
+    } catch {
+      throw new ApiClientError({
+        status: response.status,
+        message: 'Invalid JSON response received from backend.',
+      });
+    }
   } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError' && !timedOut) {
+      throw new ApiClientError({ status: 499, message: 'Request cancelled.' });
+    }
     throw normalizeApiError(err);
   } finally {
     clearTimeout(timer);
+    callerSignal?.removeEventListener('abort', onCallerAbort);
   }
 }
 
